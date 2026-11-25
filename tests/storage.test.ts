@@ -1,5 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { MAX_UPLOAD_BYTES, validateUpload } from "@/lib/storage";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import {
+  MAX_UPLOAD_BYTES,
+  validateUpload,
+  isVercelBlobUrl,
+  saveUpload,
+  deleteUpload,
+} from "@/lib/storage";
+
+const mockPut = vi.fn();
+const mockDel = vi.fn();
+
+vi.mock("@vercel/blob", () => ({
+  put: (...args: unknown[]) => mockPut(...args),
+  del: (...args: unknown[]) => mockDel(...args),
+}));
 
 describe("validateUpload — secure file uploads", () => {
   it("accepts a valid image", () => {
@@ -60,5 +74,81 @@ describe("validateUpload — secure file uploads", () => {
       kind: "video",
     });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("Vercel Blob storage adapter", () => {
+  const originalToken = process.env.BLOB_READ_WRITE_TOKEN;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test_token";
+  });
+
+  afterEach(() => {
+    if (originalToken === undefined) {
+      delete process.env.BLOB_READ_WRITE_TOKEN;
+    } else {
+      process.env.BLOB_READ_WRITE_TOKEN = originalToken;
+    }
+  });
+
+  it("recognizes only HTTPS Vercel Blob URLs", () => {
+    expect(
+      isVercelBlobUrl("https://xyz123.public.blob.vercel-storage.com/uploads/branding/delivery/logo.png"),
+    ).toBe(true);
+    expect(isVercelBlobUrl("/uploads/branding/delivery/aramex.png")).toBe(false);
+    expect(isVercelBlobUrl("http://xyz123.public.blob.vercel-storage.com/a.png")).toBe(false);
+    expect(isVercelBlobUrl("https://example.com/a.png")).toBe(false);
+    expect(isVercelBlobUrl(null)).toBe(false);
+  });
+
+  it("uploads validated files to Vercel Blob without touching local filesystem", async () => {
+    mockPut.mockResolvedValue({
+      url: "https://store.public.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    const res = await saveUpload(file, { subdir: "suggestions", kind: "image" });
+
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    const [pathname, body, options] = mockPut.mock.calls[0];
+    expect(pathname).toMatch(/^uploads\/suggestions\/\d+_[a-f0-9]+\.png$/);
+    expect(Buffer.isBuffer(body)).toBe(true);
+    expect(options).toEqual({
+      access: "public",
+      contentType: "image/png",
+      addRandomSuffix: false,
+      token: "vercel_blob_rw_test_token",
+    });
+    expect(res.url).toBe(
+      "https://store.public.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+    );
+  });
+
+  it("throws a clear error when BLOB_READ_WRITE_TOKEN is missing", async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    await expect(saveUpload(file, { subdir: "suggestions", kind: "image" })).rejects.toThrow(
+      /BLOB_READ_WRITE_TOKEN/,
+    );
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("deletes Vercel Blob assets and safely ignores legacy local paths", async () => {
+    mockDel.mockResolvedValue(undefined);
+
+    await deleteUpload("/uploads/branding/delivery/aramex.png");
+    expect(mockDel).not.toHaveBeenCalled();
+
+    const blobUrl = "https://store.public.blob.vercel-storage.com/uploads/suggestions/123_abc.png";
+    await deleteUpload(blobUrl);
+    expect(mockDel).toHaveBeenCalledWith(blobUrl, { token: "vercel_blob_rw_test_token" });
   });
 });

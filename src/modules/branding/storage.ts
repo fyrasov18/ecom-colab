@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-
-export const BRANDING_UPLOAD_ROOT = path.join(process.cwd(), "public", "uploads", "branding");
+import { del, put } from "@vercel/blob";
+import { isVercelBlobUrl } from "@/lib/storage";
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_FAVICON_BYTES = 512 * 1024; // 512 KB
@@ -16,10 +15,28 @@ export const ALLOWED_LOGO_MIME_TYPES = [
 
 export const ALLOWED_LOGO_EXTENSIONS = [".png", ".webp", ".jpg", ".jpeg"] as const;
 
+const FORMAT_TO_MIME: Record<"png" | "jpeg" | "webp", string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
+function requireBlobToken(): string {
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  if (!token) {
+    throw new Error(
+      "Le stockage Vercel Blob n'est pas configuré (variable BLOB_READ_WRITE_TOKEN manquante).",
+    );
+  }
+  return token;
+}
+
 /**
  * Validates magic byte signatures from the file buffer to prevent MIME spoofing.
  */
-export function verifyImageMagicBytes(buffer: Buffer): { ok: true; format: "png" | "jpeg" | "webp" } | { ok: false; error: string } {
+export function verifyImageMagicBytes(
+  buffer: Buffer,
+): { ok: true; format: "png" | "jpeg" | "webp" } | { ok: false; error: string } {
   if (buffer.length < 12) {
     return { ok: false, error: "Fichier trop petit ou invalide." };
   }
@@ -99,7 +116,8 @@ export function validateLogoUpload(opts: {
 }
 
 /**
- * Saves an uploaded logo or favicon to public/uploads/branding/<subdir>/ with cryptographic randomized filename.
+ * Saves an uploaded logo or favicon to Vercel Blob under uploads/branding/<subdir>/
+ * with a cryptographic randomized filename.
  */
 export async function saveLogoUpload(
   file: File,
@@ -116,6 +134,7 @@ export async function saveLogoUpload(
     throw new Error(check.error);
   }
 
+  const token = requireBlobToken();
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
@@ -127,35 +146,38 @@ export async function saveLogoUpload(
 
   const normalizedExt = magicCheck.format === "jpeg" ? ".jpg" : `.${magicCheck.format}`;
   const fileName = `${Date.now()}_${randomBytes(8).toString("hex")}${normalizedExt}`;
-  const targetDir = path.join(BRANDING_UPLOAD_ROOT, opts.subdir);
+  const pathname = `uploads/branding/${opts.subdir}/${fileName}`;
 
-  await mkdir(targetDir, { recursive: true });
-  await writeFile(path.join(targetDir, fileName), buffer);
+  const blob = await put(pathname, buffer, {
+    access: "public",
+    contentType: FORMAT_TO_MIME[magicCheck.format],
+    addRandomSuffix: false,
+    token,
+  });
 
   return {
-    url: `/uploads/branding/${opts.subdir}/${fileName}`,
+    url: blob.url,
     fileName,
   };
 }
 
 /**
- * Deletes an obsolete logo file from storage to avoid orphaned assets.
+ * Deletes an obsolete logo asset from Vercel Blob storage to avoid orphaned assets.
+ * Legacy local `/uploads/...` URLs and non-Blob URLs are safely ignored.
  */
 export async function deleteLogoUpload(fileUrl?: string | null): Promise<void> {
-  if (!fileUrl || !fileUrl.startsWith("/uploads/branding/")) {
+  if (!isVercelBlobUrl(fileUrl)) {
+    return;
+  }
+
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  if (!token) {
     return;
   }
 
   try {
-    const relative = fileUrl.replace(/^\/uploads\/branding\//, "");
-    // Path traversal defense
-    const safePath = path.normalize(relative).replace(/^(\.\.(\/|\\|$))+/, "");
-    const absolutePath = path.join(BRANDING_UPLOAD_ROOT, safePath);
-
-    if (absolutePath.startsWith(BRANDING_UPLOAD_ROOT)) {
-      await unlink(absolutePath);
-    }
+    await del(fileUrl, { token });
   } catch {
-    // Silent fail if file already absent or inaccessible
+    // Silent fail if blob already absent or inaccessible
   }
 }

@@ -1,9 +1,22 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { deleteLogoUpload, verifyImageMagicBytes, validateLogoUpload } from "@/modules/branding/storage";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import {
+  saveLogoUpload,
+  deleteLogoUpload,
+  verifyImageMagicBytes,
+  validateLogoUpload,
+} from "@/modules/branding/storage";
 import { savePartnerCompanyBrandingAction } from "@/app/(partner)/mon-entreprise/actions";
 import { savePlatformBrandingAction, saveDashboardDesignAction } from "@/app/(admin)/parametres/design/actions";
 import { requireSession } from "@/lib/rbac";
 import { requirePermission } from "@/lib/permissions";
+
+const mockPut = vi.fn();
+const mockDel = vi.fn();
+
+vi.mock("@vercel/blob", () => ({
+  put: (...args: unknown[]) => mockPut(...args),
+  del: (...args: unknown[]) => mockDel(...args),
+}));
 
 // Mock dependencies
 vi.mock("@/lib/rbac", () => ({
@@ -153,6 +166,66 @@ describe("Storage Path Traversal & File Spoofing Defense", () => {
         mimeType: "application/octet-stream",
       });
       expect(check.ok).toBe(false);
+    }
+  });
+});
+
+describe("Vercel Blob Branding Storage & EROFS Prevention", () => {
+  const originalToken = process.env.BLOB_READ_WRITE_TOKEN;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test_token";
+  });
+
+  afterEach(() => {
+    if (originalToken === undefined) {
+      delete process.env.BLOB_READ_WRITE_TOKEN;
+    } else {
+      process.env.BLOB_READ_WRITE_TOKEN = originalToken;
+    }
+  });
+
+  it("uploads validated delivery logo with PNG magic bytes to Vercel Blob", async () => {
+    mockPut.mockResolvedValue({
+      url: "https://store.public.blob.vercel-storage.com/uploads/branding/delivery/123_abc.png",
+    });
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const file = new File([pngBytes], "delivery-logo.png", { type: "image/png" });
+
+    const res = await saveLogoUpload(file, { subdir: "delivery" });
+
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    const [pathname, , options] = mockPut.mock.calls[0];
+    expect(pathname).toMatch(/^uploads\/branding\/delivery\/\d+_[a-f0-9]+\.png$/);
+    expect(options).toEqual({
+      access: "public",
+      contentType: "image/png",
+      addRandomSuffix: false,
+      token: "vercel_blob_rw_test_token",
+    });
+    expect(res.url).toBe(
+      "https://store.public.blob.vercel-storage.com/uploads/branding/delivery/123_abc.png",
+    );
+  });
+
+  it("rejects spoofed PNG magic bytes before calling Vercel Blob", async () => {
+    const fakeBytes = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00]);
+    const file = new File([fakeBytes], "evil.png", { type: "image/png" });
+
+    await expect(saveLogoUpload(file, { subdir: "delivery" })).rejects.toThrow(/invalide/);
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("has zero local filesystem write/delete imports in storage modules", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+
+    for (const relPath of ["src/lib/storage.ts", "src/modules/branding/storage.ts"]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), "utf-8");
+      expect(content).not.toMatch(/node:fs/);
+      expect(content).not.toMatch(/writeFile|mkdir|unlink/);
     }
   });
 });

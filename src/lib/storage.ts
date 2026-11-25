@@ -1,15 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { del, put } from "@vercel/blob";
 
 /**
- * Local storage adapter (dev). In production swap for S3-compatible
- * object storage implementing the same `saveUpload` contract.
- * Security: whitelist of extensions/MIME types, size limit, generated
- * filenames (no user-controlled paths — traversal impossible).
+ * Persistent object storage adapter backed by Vercel Blob.
+ * Compatible with Vercel Serverless Functions (read-only /var/task filesystem).
+ * Security: whitelist of extensions/MIME types, size limit, cryptographic
+ * generated filenames (no user-controlled paths — traversal impossible).
  */
-
-export const UPLOAD_ROOT = path.join(process.cwd(), "public", "uploads");
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 
@@ -25,6 +23,30 @@ export const ALLOWED_UPLOADS = {
 } as const;
 
 export type UploadKind = keyof typeof ALLOWED_UPLOADS;
+
+export function isVercelBlobUrl(fileUrl?: string | null): fileUrl is string {
+  if (!fileUrl) return false;
+  try {
+    const parsed = new URL(fileUrl);
+    return (
+      parsed.protocol === "https:" &&
+      (parsed.hostname.endsWith(".public.blob.vercel-storage.com") ||
+        parsed.hostname.endsWith(".blob.vercel-storage.com"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function requireBlobToken(): string {
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  if (!token) {
+    throw new Error(
+      "Le stockage Vercel Blob n'est pas configuré (variable BLOB_READ_WRITE_TOKEN manquante).",
+    );
+  }
+  return token;
+}
 
 export function validateUpload(opts: {
   fileName: string;
@@ -51,7 +73,7 @@ export function validateUpload(opts: {
   return { ok: true, extension: ext };
 }
 
-/** Saves a validated upload under public/uploads/<subdir>/ with a random name. */
+/** Saves a validated upload to Vercel Blob under uploads/<subdir>/ with a random name. */
 export async function saveUpload(
   file: File,
   opts: { subdir: string; kind: UploadKind },
@@ -64,12 +86,36 @@ export async function saveUpload(
   });
   if (!check.ok) throw new Error(check.error);
 
-  const subdir = opts.subdir.replace(/[^a-zA-Z0-9_-]/g, "");
+  const token = requireBlobToken();
+  const subdir = opts.subdir.replace(/[^a-zA-Z0-9_-]/g, "") || "general";
   const fileName = `${Date.now()}_${randomBytes(8).toString("hex")}${check.extension}`;
-  const dir = path.join(UPLOAD_ROOT, subdir);
-  await mkdir(dir, { recursive: true });
+  const pathname = `uploads/${subdir}/${fileName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(dir, fileName), buffer);
 
-  return { url: `/uploads/${subdir}/${fileName}`, fileName };
+  const blob = await put(pathname, buffer, {
+    access: "public",
+    contentType: file.type,
+    addRandomSuffix: false,
+    token,
+  });
+
+  return { url: blob.url, fileName };
+}
+
+/** Deletes a Vercel Blob asset if the URL belongs to Vercel Blob storage. */
+export async function deleteUpload(fileUrl?: string | null): Promise<void> {
+  if (!isVercelBlobUrl(fileUrl)) {
+    return;
+  }
+
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  if (!token) {
+    return;
+  }
+
+  try {
+    await del(fileUrl, { token });
+  } catch {
+    // Silent fail if blob already absent or inaccessible
+  }
 }
