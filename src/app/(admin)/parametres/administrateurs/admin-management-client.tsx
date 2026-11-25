@@ -41,7 +41,7 @@ import {
   PERMISSION_METADATA,
   type Permission,
   type PermissionCategory,
-} from "@/lib/permissions";
+} from "@/lib/permissions-shared";
 
 export function AdminManagementClient({
   admins,
@@ -63,12 +63,16 @@ export function AdminManagementClient({
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     startCreateTransition(async () => {
-      const res = await createAdminAction(null, formData);
-      if (res.ok && res.message) {
-        toast.success(res.message);
-        setCreateOpen(false);
-      } else if (!res.ok && res.error) {
-        toast.error(res.error);
+      try {
+        const res = await createAdminAction(null, formData);
+        if (res.ok && res.message) {
+          toast.success(res.message);
+          setCreateOpen(false);
+        } else if (!res.ok && res.error) {
+          toast.error(res.error);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Erreur lors de la création.");
       }
     });
   };
@@ -77,12 +81,16 @@ export function AdminManagementClient({
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     startUpdateTransition(async () => {
-      const res = await updateAdminAction(null, formData);
-      if (res.ok && res.message) {
-        toast.success(res.message);
-        setEditAdmin(null);
-      } else if (!res.ok && res.error) {
-        toast.error(res.error);
+      try {
+        const res = await updateAdminAction(null, formData);
+        if (res.ok && res.message) {
+          toast.success(res.message);
+          setEditAdmin(null);
+        } else if (!res.ok && res.error) {
+          toast.error(res.error);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Erreur lors de la modification.");
       }
     });
   };
@@ -91,12 +99,16 @@ export function AdminManagementClient({
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     startResetTransition(async () => {
-      const res = await resetAdminPasswordAction(null, formData);
-      if (res.ok && res.message) {
-        toast.success(res.message);
-        setResetPwAdmin(null);
-      } else if (!res.ok && res.error) {
-        toast.error(res.error);
+      try {
+        const res = await resetAdminPasswordAction(null, formData);
+        if (res.ok && res.message) {
+          toast.success(res.message);
+          setResetPwAdmin(null);
+        } else if (!res.ok && res.error) {
+          toast.error(res.error);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Erreur lors de la réinitialisation.");
       }
     });
   };
@@ -109,11 +121,15 @@ export function AdminManagementClient({
       return;
     }
 
-    const res = await toggleAdminStatusAction(admin.id, newStatus);
-    if (res.ok && res.message) {
-      toast.success(res.message);
-    } else if (!res.ok && res.error) {
-      toast.error(res.error);
+    try {
+      const res = await toggleAdminStatusAction(admin.id, newStatus);
+      if (res.ok && res.message) {
+        toast.success(res.message);
+      } else if (!res.ok && res.error) {
+        toast.error(res.error);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur lors du changement de statut.");
     }
   };
 
@@ -156,8 +172,10 @@ export function AdminManagementClient({
   };
 
   (Object.keys(PERMISSION_METADATA) as Permission[]).forEach((p) => {
-    const cat = PERMISSION_METADATA[p].category;
-    permissionsByCategory[cat].push(p);
+    const meta = PERMISSION_METADATA[p];
+    if (meta && permissionsByCategory[meta.category]) {
+      permissionsByCategory[meta.category].push(p);
+    }
   });
 
   // State for create modal role & permissions
@@ -178,7 +196,7 @@ export function AdminManagementClient({
     setEditAdmin(admin);
     setEditRole(admin.role as "ADMIN" | "SUPER_ADMIN");
     setEditStatus(admin.status);
-    setEditPermissions(admin.permissions);
+    setEditPermissions(Array.isArray(admin.permissions) ? admin.permissions : []);
   };
 
   const toggleCreatePermission = (perm: string) => {
@@ -193,10 +211,11 @@ export function AdminManagementClient({
     );
   };
 
-  const totalAdmins = admins.length;
-  const superAdmins = admins.filter((a) => a.role === "SUPER_ADMIN").length;
-  const limitedAdmins = admins.filter((a) => a.role === "ADMIN").length;
-  const activeAdmins = admins.filter((a) => a.status === "ACTIVE").length;
+  const safeAdmins = Array.isArray(admins) ? admins : [];
+  const totalAdmins = safeAdmins.length;
+  const superAdmins = safeAdmins.filter((a) => a.role === "SUPER_ADMIN").length;
+  const limitedAdmins = safeAdmins.filter((a) => a.role === "ADMIN").length;
+  const activeAdmins = safeAdmins.filter((a) => a.status === "ACTIVE").length;
 
   return (
     <div className="space-y-6">
@@ -280,109 +299,116 @@ export function AdminManagementClient({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {admins.map((admin) => {
-                  const isSuper = admin.role === "SUPER_ADMIN";
-                  const isActive = admin.status === "ACTIVE";
+                {safeAdmins.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="h-28 text-center text-sm text-muted-foreground">
+                      Aucun administrateur trouvé.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  safeAdmins.map((admin) => {
+                    const isSuper = admin.role === "SUPER_ADMIN";
+                    const isActive = admin.status === "ACTIVE";
+                    const adminPerms = Array.isArray(admin.permissions) ? admin.permissions : [];
 
-                  return (
-                    <TableRow key={admin.id}>
-                      <TableCell className="font-medium">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                            {admin.firstName[0]}
-                            {admin.lastName[0]}
-                          </div>
-                          <div>
+                    return (
+                      <TableRow key={admin.id}>
+                        <TableCell className="font-medium">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                              {(admin.firstName?.[0] ?? "").toUpperCase()}
+                              {(admin.lastName?.[0] ?? "").toUpperCase()}
+                            </div>
                             <div>
-                              {admin.firstName} {admin.lastName}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground md:hidden">
-                              {admin.email}
+                              <div>
+                                {admin.firstName} {admin.lastName}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground md:hidden">
+                                {admin.email}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground text-xs hidden md:table-cell">
-                        {admin.email}
-                      </TableCell>
-                      <TableCell>
-                        {isSuper ? (
-                          <Badge className="bg-purple-600 hover:bg-purple-700 text-white gap-1 text-[11px]">
-                            <ShieldAlert className="h-3 w-3" />
-                            {t("adminManagement.superAdmins")}
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-blue-600 border-blue-300 dark:border-blue-800 gap-1 text-[11px]">
-                            <ShieldCheck className="h-3 w-3" />
-                            {t("adminManagement.limitedAdmins")}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {isActive ? (
-                          <Badge variant="success" className="text-[11px]">{t("common.active")}</Badge>
-                        ) : (
-                          <Badge variant="destructive" className="text-[11px]">{t("common.disabled")}</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell max-w-xs text-xs text-muted-foreground">
-                        {isSuper ? (
-                          <span className="font-semibold text-purple-600 dark:text-purple-400">
-                            {t("adminManagement.allPermissions")}
-                          </span>
-                        ) : admin.permissions.length > 0 ? (
-                          <span className="truncate block" title={admin.permissions.join(", ")}>
-                            {t("adminManagement.permissionsCount", { count: admin.permissions.length })}
-                          </span>
-                        ) : (
-                          <span className="italic">{t("adminManagement.allPermissions")}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEditModal(admin)}
-                            className="h-8 px-2 text-xs"
-                            title={t("adminManagement.editTooltip")}
-                          >
-                            <Edit className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setResetPwAdmin(admin)}
-                            className="h-8 px-2 text-xs"
-                            title={t("adminManagement.resetPwTooltip")}
-                          >
-                            <KeyRound className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleToggleStatus(admin)}
-                            disabled={admin.isLastSuperAdmin && isActive}
-                            className={`h-8 px-2 text-xs ${
-                              isActive
-                                ? "text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                : "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                            }`}
-                            title={
-                              admin.isLastSuperAdmin && isActive
-                                ? t("adminManagement.protectLastSuperAdminDisable")
-                                : isActive
-                                ? t("adminManagement.toggleStatusTooltip")
-                                : t("adminManagement.toggleStatusTooltip")
-                            }
-                          >
-                            <Power className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-xs hidden md:table-cell">
+                          {admin.email}
+                        </TableCell>
+                        <TableCell>
+                          {isSuper ? (
+                            <Badge className="bg-purple-600 hover:bg-purple-700 text-white gap-1 text-[11px]">
+                              <ShieldAlert className="h-3 w-3" />
+                              {t("adminManagement.superAdmins")}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-blue-600 border-blue-300 dark:border-blue-800 gap-1 text-[11px]">
+                              <ShieldCheck className="h-3 w-3" />
+                              {t("adminManagement.limitedAdmins")}
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {isActive ? (
+                            <Badge variant="success" className="text-[11px]">{t("common.active")}</Badge>
+                          ) : (
+                            <Badge variant="destructive" className="text-[11px]">{t("common.disabled")}</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell max-w-xs text-xs text-muted-foreground">
+                          {isSuper ? (
+                            <span className="font-semibold text-purple-600 dark:text-purple-400">
+                              {t("adminManagement.allPermissions")}
+                            </span>
+                          ) : adminPerms.length > 0 ? (
+                            <span className="truncate block" title={adminPerms.join(", ")}>
+                              {t("adminManagement.permissionsCount", { count: adminPerms.length })}
+                            </span>
+                          ) : (
+                            <span className="italic">{t("adminManagement.allPermissions")}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditModal(admin)}
+                              className="h-8 px-2 text-xs"
+                              title={t("adminManagement.editTooltip")}
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setResetPwAdmin(admin)}
+                              className="h-8 px-2 text-xs"
+                              title={t("adminManagement.resetPwTooltip")}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleToggleStatus(admin)}
+                              disabled={admin.isLastSuperAdmin && isActive}
+                              className={`h-8 px-2 text-xs ${
+                                isActive
+                                  ? "text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                  : "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                              }`}
+                              title={
+                                admin.isLastSuperAdmin && isActive
+                                  ? t("adminManagement.protectLastSuperAdminDisable")
+                                  : t("adminManagement.toggleStatusTooltip")
+                              }
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
           </div>

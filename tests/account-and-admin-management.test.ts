@@ -551,4 +551,49 @@ describe("Account Settings & Administrator Management", () => {
       expect(canViewSettings).toBe(false);
     });
   });
+
+  /* =========================================================================
+   * 4. Client Bundle Safety Regression (Administrateurs Page)
+   * ========================================================================= */
+  describe("Client Bundle Safety for /parametres/administrateurs", () => {
+    it("permissions-shared.ts has zero server-only imports", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const sharedContent = fs.readFileSync(
+        path.resolve(process.cwd(), "src/lib/permissions-shared.ts"),
+        "utf-8",
+      );
+      expect(sharedContent).not.toMatch(/from\s+["']@\/lib\/auth["']/);
+      expect(sharedContent).not.toMatch(/from\s+["']@\/lib\/prisma["']/);
+      expect(sharedContent).not.toMatch(/from\s+["']next\/navigation["']/);
+      expect(sharedContent).not.toMatch(/from\s+["']@\/modules\/settings\/service["']/);
+    });
+
+    it("admin-management-client.tsx imports from permissions-shared, never server permissions.ts", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const clientContent = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/app/(admin)/parametres/administrateurs/admin-management-client.tsx",
+        ),
+        "utf-8",
+      );
+      expect(clientContent).toMatch(/from\s+["']@\/lib\/permissions-shared["']/);
+      expect(clientContent).not.toMatch(/from\s+["']@\/lib\/permissions["']/);
+    });
+
+    it("every PERMISSIONS key has complete metadata for client rendering", async () => {
+      const { PERMISSIONS: SHARED_PERMS, PERMISSION_METADATA } = await import(
+        "@/lib/permissions-shared"
+      );
+      for (const perm of Object.values(SHARED_PERMS)) {
+        const meta = PERMISSION_METADATA[perm];
+        expect(meta).toBeDefined();
+        expect(meta.label.length).toBeGreaterThan(0);
+        expect(meta.description.length).toBeGreaterThan(0);
+        expect(meta.category.length).toBeGreaterThan(0);
+      }
+    });
+  });
 });
