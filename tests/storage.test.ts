@@ -79,10 +79,14 @@ describe("validateUpload — secure file uploads", () => {
 
 describe("Vercel Blob storage adapter", () => {
   const originalToken = process.env.BLOB_READ_WRITE_TOKEN;
+  const originalStoreId = process.env.BLOB_STORE_ID;
+  const originalAccess = process.env.BLOB_ACCESS;
 
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test_token";
+    delete process.env.BLOB_STORE_ID;
+    delete process.env.BLOB_ACCESS;
   });
 
   afterEach(() => {
@@ -90,6 +94,16 @@ describe("Vercel Blob storage adapter", () => {
       delete process.env.BLOB_READ_WRITE_TOKEN;
     } else {
       process.env.BLOB_READ_WRITE_TOKEN = originalToken;
+    }
+    if (originalStoreId === undefined) {
+      delete process.env.BLOB_STORE_ID;
+    } else {
+      process.env.BLOB_STORE_ID = originalStoreId;
+    }
+    if (originalAccess === undefined) {
+      delete process.env.BLOB_ACCESS;
+    } else {
+      process.env.BLOB_ACCESS = originalAccess;
     }
   });
 
@@ -129,23 +143,24 @@ describe("Vercel Blob storage adapter", () => {
     );
   });
 
-  it("throws a clear error and logs diagnostics without secrets when BLOB_READ_WRITE_TOKEN is missing", async () => {
+  it("throws a clear error and logs diagnostics without secrets when credentials are missing", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.BLOB_STORE_ID;
     const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
       type: "image/png",
     });
 
     await expect(saveUpload(file, { subdir: "suggestions", kind: "image" })).rejects.toThrow(
-      /BLOB_READ_WRITE_TOKEN/,
+      /BLOB_STORE_ID|BLOB_READ_WRITE_TOKEN/,
     );
     expect(mockPut).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith(
-      "[storage] Vercel Blob upload blocked: BLOB_READ_WRITE_TOKEN is missing or empty",
+      "[storage] Vercel Blob operation blocked: neither BLOB_STORE_ID (OIDC) nor BLOB_READ_WRITE_TOKEN is configured",
       expect.objectContaining({
         context: "upload:suggestions",
-        isDefined: false,
-        isEmptyAfterTrim: false,
+        hasBlobStoreId: false,
+        hasReadWriteToken: false,
       }),
     );
     errorSpy.mockRestore();
@@ -154,21 +169,100 @@ describe("Vercel Blob storage adapter", () => {
   it("logs diagnostics without exposing token when BLOB_READ_WRITE_TOKEN is whitespace-only", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     process.env.BLOB_READ_WRITE_TOKEN = "   ";
+    delete process.env.BLOB_STORE_ID;
     const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
       type: "image/png",
     });
 
     await expect(saveUpload(file, { subdir: "suggestions", kind: "image" })).rejects.toThrow(
-      /BLOB_READ_WRITE_TOKEN/,
+      /BLOB_STORE_ID|BLOB_READ_WRITE_TOKEN/,
     );
     expect(errorSpy).toHaveBeenCalledWith(
-      "[storage] Vercel Blob upload blocked: BLOB_READ_WRITE_TOKEN is missing or empty",
+      "[storage] Vercel Blob operation blocked: neither BLOB_STORE_ID (OIDC) nor BLOB_READ_WRITE_TOKEN is configured",
       expect.objectContaining({
-        isDefined: true,
-        isEmptyAfterTrim: true,
+        hasReadWriteToken: true,
+        isReadWriteTokenEmptyAfterTrim: true,
       }),
     );
     errorSpy.mockRestore();
+  });
+
+  it("supports native Vercel OIDC authentication when BLOB_STORE_ID is set without BLOB_READ_WRITE_TOKEN", async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    process.env.BLOB_STORE_ID = "store_test_oidc_123";
+    mockPut.mockResolvedValue({
+      url: "https://store.public.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+    });
+    mockDel.mockResolvedValue(undefined);
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    const res = await saveUpload(file, { subdir: "suggestions", kind: "image" });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    const [, , options] = mockPut.mock.calls[0];
+    expect(options).toEqual({
+      access: "public",
+      contentType: "image/png",
+      addRandomSuffix: false,
+    });
+    expect(options).not.toHaveProperty("token");
+    expect(res.url).toBe(
+      "https://store.public.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+    );
+
+    await deleteUpload(res.url);
+    expect(mockDel).toHaveBeenCalledWith(res.url);
+  });
+
+  it("supports Private Blob stores via BLOB_ACCESS=private and proxy URLs", async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    process.env.BLOB_STORE_ID = "store_test_oidc_123";
+    process.env.BLOB_ACCESS = "private";
+    mockPut.mockResolvedValue({
+      url: "https://store_test_oidc_123.private.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+    });
+    mockDel.mockResolvedValue(undefined);
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    const res = await saveUpload(file, { subdir: "suggestions", kind: "image" });
+    expect(mockPut).toHaveBeenCalledWith(
+      expect.stringMatching(/^uploads\/suggestions\/\d+_[a-f0-9]+\.png$/),
+      expect.any(Buffer),
+      {
+        access: "private",
+        contentType: "image/png",
+        addRandomSuffix: false,
+      },
+    );
+    expect(res.url).toMatch(/^\/api\/blob\/uploads\/suggestions\/\d+_[a-f0-9]+\.png$/);
+
+    await deleteUpload(res.url);
+    expect(mockDel).toHaveBeenCalledWith(res.url.replace("/api/blob/", ""));
+  });
+
+  it("automatically falls back to private access when a Private Blob store rejects public access", async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    process.env.BLOB_STORE_ID = "store_test_oidc_123";
+    mockPut
+      .mockRejectedValueOnce(new Error("Vercel Blob: Cannot use public access on a private store."))
+      .mockResolvedValueOnce({
+        url: "https://store_test_oidc_123.private.blob.vercel-storage.com/uploads/suggestions/123_abc.png",
+      });
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    const res = await saveUpload(file, { subdir: "suggestions", kind: "image" });
+    expect(mockPut).toHaveBeenCalledTimes(2);
+    expect(mockPut.mock.calls[0][2]).toMatchObject({ access: "public" });
+    expect(mockPut.mock.calls[1][2]).toMatchObject({ access: "private" });
+    expect(res.url).toMatch(/^\/api\/blob\/uploads\/suggestions\/\d+_[a-f0-9]+\.png$/);
   });
 
   it("logs put() failure without exposing BLOB_READ_WRITE_TOKEN", async () => {

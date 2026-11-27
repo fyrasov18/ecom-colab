@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { del, put } from "@vercel/blob";
-import { isVercelBlobUrl, requireBlobToken } from "@/lib/storage";
+import { deleteBlobObject, putBlobObject } from "@/lib/storage";
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_FAVICON_BYTES = 512 * 1024; // 512 KB
@@ -124,7 +123,6 @@ export async function saveLogoUpload(
     throw new Error(check.error);
   }
 
-  const token = requireBlobToken(`branding:${opts.subdir}`);
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
@@ -138,27 +136,17 @@ export async function saveLogoUpload(
   const fileName = `${Date.now()}_${randomBytes(8).toString("hex")}${normalizedExt}`;
   const pathname = `uploads/branding/${opts.subdir}/${fileName}`;
 
-  try {
-    const blob = await put(pathname, buffer, {
-      access: "public",
-      contentType: FORMAT_TO_MIME[magicCheck.format],
-      addRandomSuffix: false,
-      token,
-    });
+  const { url } = await putBlobObject(
+    pathname,
+    buffer,
+    FORMAT_TO_MIME[magicCheck.format],
+    `branding:${opts.subdir}`,
+  );
 
-    return {
-      url: blob.url,
-      fileName,
-    };
-  } catch (err) {
-    console.error("[branding-storage] Vercel Blob put() failed", {
-      context: `branding:${opts.subdir}`,
-      pathname,
-      vercelEnv: process.env.VERCEL_ENV ?? "local",
-      error: err instanceof Error ? err.message : "Unknown error",
-    });
-    throw err;
-  }
+  return {
+    url,
+    fileName,
+  };
 }
 
 /**
@@ -166,22 +154,5 @@ export async function saveLogoUpload(
  * Legacy local `/uploads/...` URLs and non-Blob URLs are safely ignored.
  */
 export async function deleteLogoUpload(fileUrl?: string | null): Promise<void> {
-  if (!isVercelBlobUrl(fileUrl)) {
-    return;
-  }
-
-  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
-  if (!token) {
-    console.warn("[branding-storage] Skipping Vercel Blob delete: BLOB_READ_WRITE_TOKEN is missing");
-    return;
-  }
-
-  try {
-    await del(fileUrl, { token });
-  } catch (err) {
-    // Silent fail if blob already absent or inaccessible, but log for diagnostics
-    console.warn("[branding-storage] Vercel Blob del() failed", {
-      error: err instanceof Error ? err.message : "Unknown error",
-    });
-  }
+  await deleteBlobObject(fileUrl, "[branding-storage]");
 }
