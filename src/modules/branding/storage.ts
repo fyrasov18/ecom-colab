@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { del, put } from "@vercel/blob";
-import { isVercelBlobUrl } from "@/lib/storage";
+import { isVercelBlobUrl, requireBlobToken } from "@/lib/storage";
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_FAVICON_BYTES = 512 * 1024; // 512 KB
@@ -20,16 +20,6 @@ const FORMAT_TO_MIME: Record<"png" | "jpeg" | "webp", string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
 };
-
-function requireBlobToken(): string {
-  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
-  if (!token) {
-    throw new Error(
-      "Le stockage Vercel Blob n'est pas configuré (variable BLOB_READ_WRITE_TOKEN manquante).",
-    );
-  }
-  return token;
-}
 
 /**
  * Validates magic byte signatures from the file buffer to prevent MIME spoofing.
@@ -134,7 +124,7 @@ export async function saveLogoUpload(
     throw new Error(check.error);
   }
 
-  const token = requireBlobToken();
+  const token = requireBlobToken(`branding:${opts.subdir}`);
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
@@ -148,17 +138,27 @@ export async function saveLogoUpload(
   const fileName = `${Date.now()}_${randomBytes(8).toString("hex")}${normalizedExt}`;
   const pathname = `uploads/branding/${opts.subdir}/${fileName}`;
 
-  const blob = await put(pathname, buffer, {
-    access: "public",
-    contentType: FORMAT_TO_MIME[magicCheck.format],
-    addRandomSuffix: false,
-    token,
-  });
+  try {
+    const blob = await put(pathname, buffer, {
+      access: "public",
+      contentType: FORMAT_TO_MIME[magicCheck.format],
+      addRandomSuffix: false,
+      token,
+    });
 
-  return {
-    url: blob.url,
-    fileName,
-  };
+    return {
+      url: blob.url,
+      fileName,
+    };
+  } catch (err) {
+    console.error("[branding-storage] Vercel Blob put() failed", {
+      context: `branding:${opts.subdir}`,
+      pathname,
+      vercelEnv: process.env.VERCEL_ENV ?? "local",
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
+    throw err;
+  }
 }
 
 /**
@@ -172,12 +172,16 @@ export async function deleteLogoUpload(fileUrl?: string | null): Promise<void> {
 
   const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
   if (!token) {
+    console.warn("[branding-storage] Skipping Vercel Blob delete: BLOB_READ_WRITE_TOKEN is missing");
     return;
   }
 
   try {
     await del(fileUrl, { token });
-  } catch {
-    // Silent fail if blob already absent or inaccessible
+  } catch (err) {
+    // Silent fail if blob already absent or inaccessible, but log for diagnostics
+    console.warn("[branding-storage] Vercel Blob del() failed", {
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
   }
 }

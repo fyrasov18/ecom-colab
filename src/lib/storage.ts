@@ -38,9 +38,17 @@ export function isVercelBlobUrl(fileUrl?: string | null): fileUrl is string {
   }
 }
 
-function requireBlobToken(): string {
-  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+export function requireBlobToken(context?: string): string {
+  const raw = process.env.BLOB_READ_WRITE_TOKEN;
+  const token = raw?.trim();
   if (!token) {
+    console.error("[storage] Vercel Blob upload blocked: BLOB_READ_WRITE_TOKEN is missing or empty", {
+      context: context ?? "unknown",
+      isDefined: raw !== undefined,
+      isEmptyAfterTrim: raw !== undefined && token === "",
+      nodeEnv: process.env.NODE_ENV ?? "unknown",
+      vercelEnv: process.env.VERCEL_ENV ?? "local",
+    });
     throw new Error(
       "Le stockage Vercel Blob n'est pas configuré (variable BLOB_READ_WRITE_TOKEN manquante).",
     );
@@ -86,20 +94,30 @@ export async function saveUpload(
   });
   if (!check.ok) throw new Error(check.error);
 
-  const token = requireBlobToken();
   const subdir = opts.subdir.replace(/[^a-zA-Z0-9_-]/g, "") || "general";
+  const token = requireBlobToken(`upload:${subdir}`);
   const fileName = `${Date.now()}_${randomBytes(8).toString("hex")}${check.extension}`;
   const pathname = `uploads/${subdir}/${fileName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  const blob = await put(pathname, buffer, {
-    access: "public",
-    contentType: file.type,
-    addRandomSuffix: false,
-    token,
-  });
+  try {
+    const blob = await put(pathname, buffer, {
+      access: "public",
+      contentType: file.type,
+      addRandomSuffix: false,
+      token,
+    });
 
-  return { url: blob.url, fileName };
+    return { url: blob.url, fileName };
+  } catch (err) {
+    console.error("[storage] Vercel Blob put() failed", {
+      context: `upload:${subdir}`,
+      pathname,
+      vercelEnv: process.env.VERCEL_ENV ?? "local",
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
+    throw err;
+  }
 }
 
 /** Deletes a Vercel Blob asset if the URL belongs to Vercel Blob storage. */
@@ -110,12 +128,16 @@ export async function deleteUpload(fileUrl?: string | null): Promise<void> {
 
   const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
   if (!token) {
+    console.warn("[storage] Skipping Vercel Blob delete: BLOB_READ_WRITE_TOKEN is missing");
     return;
   }
 
   try {
     await del(fileUrl, { token });
-  } catch {
-    // Silent fail if blob already absent or inaccessible
+  } catch (err) {
+    // Silent fail if blob already absent or inaccessible, but log for diagnostics
+    console.warn("[storage] Vercel Blob del() failed", {
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
   }
 }

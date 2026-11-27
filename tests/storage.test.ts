@@ -129,7 +129,8 @@ describe("Vercel Blob storage adapter", () => {
     );
   });
 
-  it("throws a clear error when BLOB_READ_WRITE_TOKEN is missing", async () => {
+  it("throws a clear error and logs diagnostics without secrets when BLOB_READ_WRITE_TOKEN is missing", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     delete process.env.BLOB_READ_WRITE_TOKEN;
     const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
       type: "image/png",
@@ -139,6 +140,50 @@ describe("Vercel Blob storage adapter", () => {
       /BLOB_READ_WRITE_TOKEN/,
     );
     expect(mockPut).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[storage] Vercel Blob upload blocked: BLOB_READ_WRITE_TOKEN is missing or empty",
+      expect.objectContaining({
+        context: "upload:suggestions",
+        isDefined: false,
+        isEmptyAfterTrim: false,
+      }),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("logs diagnostics without exposing token when BLOB_READ_WRITE_TOKEN is whitespace-only", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    process.env.BLOB_READ_WRITE_TOKEN = "   ";
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    await expect(saveUpload(file, { subdir: "suggestions", kind: "image" })).rejects.toThrow(
+      /BLOB_READ_WRITE_TOKEN/,
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[storage] Vercel Blob upload blocked: BLOB_READ_WRITE_TOKEN is missing or empty",
+      expect.objectContaining({
+        isDefined: true,
+        isEmptyAfterTrim: true,
+      }),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("logs put() failure without exposing BLOB_READ_WRITE_TOKEN", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockPut.mockRejectedValue(new Error("Blob store unauthorized"));
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", {
+      type: "image/png",
+    });
+
+    await expect(saveUpload(file, { subdir: "suggestions", kind: "image" })).rejects.toThrow(
+      "Blob store unauthorized",
+    );
+    const loggedJson = JSON.stringify(errorSpy.mock.calls);
+    expect(loggedJson).not.toContain("vercel_blob_rw_test_token");
+    errorSpy.mockRestore();
   });
 
   it("deletes Vercel Blob assets and safely ignores legacy local paths", async () => {
