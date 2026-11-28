@@ -33,6 +33,11 @@ model User {
   suggestionHistory    ProductSuggestionHistory[]
   pushDevices          PushDevice[]
   pushPreferences      PushNotificationPreference[]
+  chatParticipants     ChatParticipant[]
+  chatMessages         ChatMessage[]
+  chatSuspension       ChatSuspension?        @relation("ChatSuspendedUser")
+  chatReportsFiled     ChatReport[]           @relation("ChatReportReporter")
+  chatReportsAgainst   ChatReport[]           @relation("ChatReportReported")
 
   @@index([role, status])
 }
@@ -928,4 +933,130 @@ model ProductSuggestionHistory {
   actor          User?                   @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([suggestionId, createdAt])
+}
+
+
+enum ChatConversationType {
+  PRIVATE
+  GLOBAL_GROUP
+  SPECIALIZED_GROUP
+}
+
+enum ChatGroupCategory {
+  GLOBAL
+  PERFORMANCE_LEVEL
+  CAMPAIGN
+  PROJECT
+  OTHER
+}
+
+enum ChatSuspensionType {
+  TEMPORARY
+  PERMANENT
+}
+
+enum ChatReportStatus {
+  OPEN
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+model ChatConversation {
+  id                 String               @id @default(cuid())
+  type               ChatConversationType
+  category           ChatGroupCategory    @default(OTHER)
+  name               String?
+  isDisabled         Boolean              @default(false)
+  privateAdminId     String?
+  privatePartnerId   String?
+  performanceLevelId String?
+  lastMessageAt      DateTime?
+  createdById        String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  participants       ChatParticipant[]
+  messages           ChatMessage[]
+  reports            ChatReport[]
+
+  @@unique([privateAdminId, privatePartnerId])
+  @@index([type, lastMessageAt])
+  @@index([privatePartnerId])
+  @@index([isDisabled])
+}
+
+model ChatParticipant {
+  id                String           @id @default(cuid())
+  conversationId    String
+  userId            String
+  isActive          Boolean          @default(true)
+  joinedAt          DateTime         @default(now())
+  lastReadAt        DateTime?
+  lastReadMessageId String?
+  conversation      ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, isActive])
+  @@index([conversationId, isActive])
+}
+
+model ChatMessage {
+  id               String           @id @default(cuid())
+  conversationId   String
+  senderId         String
+  content          String
+  replyToId        String?
+  mentionedUserIds String[]         @default([])
+  isPinned         Boolean          @default(false)
+  pinnedById       String?
+  pinnedAt         DateTime?
+  isBroadcast      Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  conversation     ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender           User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo          ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies          ChatMessage[]    @relation("ChatMessageReply")
+  reports          ChatReport[]
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, isPinned])
+  @@index([senderId, createdAt])
+}
+
+model ChatSuspension {
+  id            String             @id @default(cuid())
+  userId        String             @unique
+  type          ChatSuspensionType
+  reason        String?
+  expiresAt     DateTime?
+  suspendedById String
+  isActive      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  user          User               @relation("ChatSuspendedUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, expiresAt])
+}
+
+model ChatReport {
+  id             String           @id @default(cuid())
+  conversationId String
+  messageId      String?
+  reporterId     String
+  reportedUserId String
+  reason         String
+  details        String?
+  status         ChatReportStatus @default(OPEN)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime         @default(now())
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        ChatMessage?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reporter       User             @relation("ChatReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser   User             @relation("ChatReportReported", fields: [reportedUserId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([conversationId])
 }

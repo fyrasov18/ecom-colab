@@ -6,6 +6,7 @@ import {
   dispatchAdminPushEvent,
   dispatchPartnerPushEvent,
 } from "@/modules/push/service";
+import { syncPartnerGlobalChatAccess } from "@/modules/chat/auth";
 import { assignProductSchema, socialAccountSchema } from "./schemas";
 
 const PAGE_SIZE = 20;
@@ -127,6 +128,11 @@ export async function setPartnerStatus(
   });
 
   if (previousStatus !== status) {
+    try {
+      await syncPartnerGlobalChatAccess(partner.userId, status === "ACTIVE");
+    } catch {
+      // Non-blocking chat sync
+    }
     const eventKey =
       status === "ACTIVE" && previousStatus === "PENDING"
         ? "PARTNER_APPROVED"

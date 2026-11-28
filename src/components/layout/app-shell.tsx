@@ -18,6 +18,7 @@ import {
   Lightbulb,
   Megaphone,
   Menu,
+  MessageSquare,
   Package,
   Palette,
   PanelLeftClose,
@@ -44,6 +45,7 @@ import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { LanguageSelector } from "@/components/i18n/language-selector";
 import { NotificationCenterDropdown } from "@/components/notifications/notification-center-dropdown";
 import { PushForegroundListener } from "@/components/push/push-foreground-listener";
+import { FloatingChatWidget } from "@/components/chat/floating-chat-widget";
 import { DynamicBrandLogo } from "@/components/brand/dynamic-brand-logo";
 import type { ResolvedBranding } from "@/modules/branding/defaults";
 import { PageTransition } from "@/components/ui/page-transition";
@@ -123,6 +125,7 @@ function getAdminNav(t: (k: string) => string): NavGroup[] {
       label: t("nav.system"),
       items: [
         { href: "/notifications", label: t("nav.notifications"), icon: Bell },
+        { href: "/chat", label: "Chat", icon: MessageSquare },
         { href: "/notifications/envoyer", label: "Envoyer une annonce", icon: Megaphone },
         { href: "/parametres/notifications", label: "Push Notifications", icon: Bell },
         { href: "/parametres", label: t("nav.settings"), icon: Settings },
@@ -159,6 +162,7 @@ function getPartnerNav(t: (k: string) => string): NavGroup[] {
         { href: "/mon-entreprise", label: t("nav.myCompany"), icon: Building2 },
         { href: "/mon-compte", label: t("nav.myAccount"), icon: User },
         { href: "/mes-notifications", label: t("nav.myNotifications"), icon: Bell },
+        { href: "/chat", label: "Chat", icon: MessageSquare },
       ],
     },
   ];
@@ -455,6 +459,7 @@ export function AppShell({
         >
           <PageTransition>{children}</PageTransition>
           <PushForegroundListener />
+          <FloatingChatWidget />
         </main>
       </div>
 

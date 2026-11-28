@@ -42,6 +42,10 @@ export const RATE_LIMITS = {
   REGISTER: { limit: 5, windowSeconds: 3600 },
   /** Per IP: global search is read-heavy and hits the DB on every keystroke. */
   SEARCH: { limit: 60, windowSeconds: 60 },
+  /** Per user: anti-spam brake on chat message sending. */
+  CHAT_MESSAGE: { limit: 20, windowSeconds: 60 },
+  /** Per user: anti-spam brake on chat abuse reports. */
+  CHAT_REPORT: { limit: 10, windowSeconds: 300 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;
