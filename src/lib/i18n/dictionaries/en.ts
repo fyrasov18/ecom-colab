@@ -975,6 +975,8 @@ export const en: TranslationDictionary = {
     maxReturnRateHelp: "Maximum acceptable rate of returned or refused orders.",
     minTurnover: "Minimum Turnover (TND)",
     minTurnoverHelp: "Total sales volume generated on delivered orders.",
+    minActiveReferrals: "Minimum Active Invited Friends",
+    minActiveReferralsHelp: "Number of invited friends (referrals) who became active: at least one delivered order each.",
     benefitsSection: "Benefits & Privileges",
     benefitsDescription: "Perks and exclusive advantages granted to partners reaching this tier.",
     benefitPlaceholder: "Add a perk (e.g. 24/7 VIP Support, Priority Payouts...)",

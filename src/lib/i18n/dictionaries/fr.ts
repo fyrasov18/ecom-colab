@@ -973,6 +973,8 @@ export const fr = {
     maxReturnRateHelp: "Seuil maximum de retours ou refus toléré.",
     minTurnover: "Chiffre d'affaires minimum (TND)",
     minTurnoverHelp: "Volume d'affaires généré sur les commandes livrées.",
+    minActiveReferrals: "Amis invités actifs minimum",
+    minActiveReferralsHelp: "Nombre d'amis invités (parrainage) devenus actifs : au moins une commande livrée chacun.",
     benefitsSection: "Avantages & Privilèges",
     benefitsDescription: "Privilèges accordés aux partenaires ayant atteint ce niveau.",
     benefitPlaceholder: "Ajouter un privilège (ex. Support VIP 24/7, Délais express...)",
