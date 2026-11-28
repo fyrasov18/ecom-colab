@@ -1,6 +1,7 @@
 import { Prisma, ProductStatus, type ProductSuggestionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { notify, notifyBackOffice } from "@/modules/notifications/service";
+import { dispatchAdminPushEvent } from "@/modules/push/service";
 import { slugify } from "@/modules/products/schemas";
 import {
   suggestionSubmissionSchema,

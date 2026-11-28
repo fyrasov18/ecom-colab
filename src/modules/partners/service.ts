@@ -2,6 +2,10 @@ import { Prisma, PartnerStatus, SocialPlatform } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
 import { notify, notifyPartnerApproved } from "@/modules/notifications/service";
+import {
+  dispatchAdminPushEvent,
+  dispatchPartnerPushEvent,
+} from "@/modules/push/service";
 import { assignProductSchema, socialAccountSchema } from "./schemas";
 
 const PAGE_SIZE = 20;
@@ -92,16 +96,16 @@ export async function setPartnerStatus(
   status: PartnerStatus,
   actorId: string,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const { partner, previousStatus } = await prisma.$transaction(async (tx) => {
     const before = await tx.partner.findUniqueOrThrow({ where: { id: partnerId } });
-    const partner = await tx.partner.update({ where: { id: partnerId }, data: { status } });
+    const updated = await tx.partner.update({ where: { id: partnerId }, data: { status } });
     await recordAudit(tx, {
       actorId,
       action: "PARTNER_STATUS_CHANGED",
       entityType: "Partner",
       entityId: partnerId,
       before: { status: before.status },
-      after: { status: partner.status },
+      after: { status: updated.status },
     });
 
     // When approving a partner (PENDING -> ACTIVE), notify the partner and their referring partner
@@ -112,15 +116,67 @@ export async function setPartnerStatus(
       });
       const referrerUserId = attribution?.referrerPartner?.userId ?? null;
       await notifyPartnerApproved(tx, {
-        partnerId: partner.id,
-        partnerUserId: partner.userId,
-        partnerName: partner.displayName,
+        partnerId: updated.id,
+        partnerUserId: updated.userId,
+        partnerName: updated.displayName,
         referrerUserId,
       });
     }
 
-    return partner;
+    return { partner: updated, previousStatus: before.status };
   });
+
+  if (previousStatus !== status) {
+    const eventKey =
+      status === "ACTIVE" && previousStatus === "PENDING"
+        ? "PARTNER_APPROVED"
+        : status === "ACTIVE" && previousStatus === "SUSPENDED"
+          ? "PARTNER_REACTIVATED"
+          : status === "REJECTED"
+            ? "PARTNER_REJECTED"
+            : status === "SUSPENDED"
+              ? "PARTNER_SUSPENDED"
+              : null;
+
+    if (eventKey) {
+      const adminTitles: Record<string, string> = {
+        PARTNER_APPROVED: "✅ Partenaire approuvé",
+        PARTNER_REACTIVATED: "🔄 Partenaire réactivé",
+        PARTNER_REJECTED: "❌ Demande partenaire refusée",
+        PARTNER_SUSPENDED: "⛔ Partenaire suspendu",
+      };
+      const idempotencyKey = `partner-status:${partner.id}:${status}:${partner.updatedAt?.getTime() ?? Date.now()}`;
+
+      await Promise.all([
+        dispatchAdminPushEvent({
+          eventType: eventKey,
+          title: adminTitles[eventKey] ?? "Statut partenaire modifié",
+          body: `${partner.displayName} (${partner.code}) → ${status}.`,
+          link: `/partenaires/${partner.id}`,
+          relatedEntityType: "Partner",
+          relatedEntityId: partner.id,
+          idempotencyKey: `${idempotencyKey}:admin`,
+          requiredPermission: "MANAGE_PARTNERS",
+        }),
+        dispatchPartnerPushEvent(partner.id, {
+          eventType: eventKey,
+          title: adminTitles[eventKey] ?? "Mise à jour de votre compte",
+          body:
+            status === "ACTIVE"
+              ? "Votre compte partenaire est désormais actif."
+              : status === "SUSPENDED"
+                ? "Votre compte partenaire a été suspendu. Contactez l'administration."
+                : "Votre demande partenaire n'a pas été retenue.",
+          link: "/tableau-de-bord",
+          relatedEntityType: "Partner",
+          relatedEntityId: partner.id,
+          idempotencyKey: `${idempotencyKey}:partner`,
+        }),
+      ]);
+    }
+  }
+
+  return partner;
 }
 
 export async function addSocialAccount(

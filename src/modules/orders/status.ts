@@ -7,6 +7,11 @@ import {
 } from "@/modules/finance/ledger";
 import { getSettlementPeriodHours } from "@/modules/settings/service";
 import { notifyPartnerAccount } from "@/modules/notifications/service";
+import {
+  dispatchAdminPushEvent,
+  dispatchPartnerPushEvent,
+} from "@/modules/push/service";
+import type { PushEventKey } from "@/modules/push/events";
 import { buildEarningReversalBody, buildStatusBody, ORDER_STATUS_LABELS } from "@/modules/orders/labels";
 import { checkTransition } from "./transitions";
 
@@ -28,7 +33,7 @@ export async function changeOrderStatus(opts: {
   const { orderId, to, reason, actorId, role } = opts;
   const trimmedReason = reason?.trim() || undefined;
 
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
       include: { items: true, shipment: true },
@@ -203,4 +208,54 @@ export async function changeOrderStatus(opts: {
       include: { items: true },
     });
   });
+
+  const statusEventMap: Partial<Record<OrderStatus, PushEventKey>> = {
+    CONFIRMED: "ORDER_CONFIRMED",
+    CANCELLED: "ORDER_CANCELLED",
+    REFUSED: "ORDER_REJECTED",
+    PREPARING: "ORDER_READY_FOR_PROCESSING",
+    PACKAGED: "ORDER_READY_FOR_PROCESSING",
+    SHIPPED: "ORDER_SHIPPED",
+    IN_DELIVERY: "ORDER_SHIPPED",
+    DELIVERED: "ORDER_DELIVERED",
+    RETURNED: "ORDER_RETURNED",
+  };
+  const eventKey: PushEventKey =
+    statusEventMap[to as OrderStatus] ?? "ORDER_STATUS_CHANGED";
+  const statusLabel = ORDER_STATUS_LABELS[to as OrderStatus] ?? to;
+  const emoji =
+    to === "DELIVERED"
+      ? "🚚"
+      : to === "CONFIRMED"
+        ? "✅"
+        : to === "CANCELLED"
+          ? "❌"
+          : to === "RETURNED"
+            ? "↩️"
+            : "📦";
+  const idempotencyBase = `order-status:${updated.id}:${to}:${updated.updatedAt?.getTime() ?? Date.now()}`;
+
+  await Promise.all([
+    dispatchAdminPushEvent({
+      eventType: eventKey,
+      title: `${emoji} Commande #${updated.orderNumber} — ${statusLabel}`,
+      body: `Statut mis à jour vers ${statusLabel}.`,
+      link: `/commandes/${updated.id}`,
+      relatedEntityType: "Order",
+      relatedEntityId: updated.id,
+      idempotencyKey: `${idempotencyBase}:admin`,
+      requiredPermission: "VIEW_ORDERS",
+    }),
+    dispatchPartnerPushEvent(updated.partnerId, {
+      eventType: eventKey,
+      title: `${emoji} Commande #${updated.orderNumber} — ${statusLabel}`,
+      body: `Votre commande #${updated.orderNumber} est désormais : ${statusLabel}.`,
+      link: `/mes-commandes/${updated.id}`,
+      relatedEntityType: "Order",
+      relatedEntityId: updated.id,
+      idempotencyKey: `${idempotencyBase}:partner`,
+    }),
+  ]);
+
+  return updated;
 }

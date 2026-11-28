@@ -5,6 +5,10 @@ import { d, roundMoney } from "@/lib/money";
 import { isAdminRole } from "@/lib/roles";
 import { recordAudit } from "@/modules/audit/service";
 import { notifyBackOffice, notifyPartnerAccount } from "@/modules/notifications/service";
+import {
+  dispatchAdminPushEvent,
+  dispatchPartnerPushEvent,
+} from "@/modules/push/service";
 import { getMinWithdrawalAmount } from "@/modules/settings/service";
 import { createWithdrawalPayment, recomputeWallet } from "./ledger";
 import { checkWithdrawalRequest } from "./rules";
@@ -72,7 +76,7 @@ export async function requestWithdrawal(opts: {
   paymentAccount: string;
   actorId: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const withdrawal = await prisma.$transaction(async (tx) => {
     const partner = await tx.partner.findUnique({
       where: { id: opts.partnerId },
       select: { id: true, status: true, code: true },
@@ -129,6 +133,19 @@ export async function requestWithdrawal(opts: {
 
     return withdrawal;
   });
+
+  await dispatchAdminPushEvent({
+    eventType: "WITHDRAWAL_REQUESTED",
+    title: "💰 Nouvelle demande de retrait",
+    body: `Demande de retrait de ${withdrawal.amount.toFixed(3)} DT (${opts.paymentMethod}).`,
+    link: "/finance",
+    relatedEntityType: "Withdrawal",
+    relatedEntityId: withdrawal.id,
+    idempotencyKey: `withdrawal-req:${withdrawal.id}`,
+    requiredPermission: "MANAGE_FINANCE",
+  });
+
+  return withdrawal;
 }
 
 async function loadForReview(
@@ -163,7 +180,7 @@ export async function markWithdrawalUnderReview(opts: {
   role: Role;
 }) {
   assertOperator(opts.role);
-  return prisma.$transaction(async (tx) => {
+  const withdrawal = await prisma.$transaction(async (tx) => {
     const withdrawal = await loadForReview(tx, opts.withdrawalId, ["REQUESTED"]);
     const updated = await tx.withdrawal.update({
       where: { id: withdrawal.id },
@@ -183,6 +200,7 @@ export async function markWithdrawalUnderReview(opts: {
     });
     return updated;
   });
+  return withdrawal;
 }
 
 /** OPERATOR: REQUESTED|UNDER_REVIEW → APPROVED (no money movement yet). */
@@ -192,7 +210,7 @@ export async function approveWithdrawal(opts: {
   role: Role;
 }) {
   assertOperator(opts.role);
-  return prisma.$transaction(async (tx) => {
+  const withdrawal = await prisma.$transaction(async (tx) => {
     const withdrawal = await loadForReview(
       tx,
       opts.withdrawalId,
@@ -222,6 +240,30 @@ export async function approveWithdrawal(opts: {
     });
     return updated;
   });
+
+  await Promise.all([
+    dispatchPartnerPushEvent(withdrawal.partnerId, {
+      eventType: "WITHDRAWAL_APPROVED",
+      title: "✅ Retrait approuvé",
+      body: `Votre demande de retrait de ${withdrawal.amount.toFixed(3)} DT a été approuvée.`,
+      link: "/portefeuille",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-approved:${withdrawal.id}:partner`,
+    }),
+    dispatchAdminPushEvent({
+      eventType: "WITHDRAWAL_APPROVED",
+      title: "✅ Retrait approuvé",
+      body: `Retrait de ${withdrawal.amount.toFixed(3)} DT approuvé.`,
+      link: "/finance",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-approved:${withdrawal.id}:admin`,
+      requiredPermission: "MANAGE_FINANCE",
+    }),
+  ]);
+
+  return withdrawal;
 }
 
 /**
@@ -236,7 +278,7 @@ export async function rejectWithdrawal(opts: {
   reason: string;
 }) {
   assertOperator(opts.role);
-  return prisma.$transaction(async (tx) => {
+  const withdrawal = await prisma.$transaction(async (tx) => {
     const withdrawal = await loadForReview(tx, opts.withdrawalId, [
       ...REVIEW_STATUSES,
       "APPROVED",
@@ -270,6 +312,30 @@ export async function rejectWithdrawal(opts: {
     });
     return updated;
   });
+
+  await Promise.all([
+    dispatchPartnerPushEvent(withdrawal.partnerId, {
+      eventType: "WITHDRAWAL_REJECTED",
+      title: "❌ Retrait refusé",
+      body: `Votre demande de retrait de ${withdrawal.amount.toFixed(3)} DT a été refusée.`,
+      link: "/portefeuille",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-rejected:${withdrawal.id}:partner`,
+    }),
+    dispatchAdminPushEvent({
+      eventType: "WITHDRAWAL_REJECTED",
+      title: "❌ Retrait refusé",
+      body: `Retrait de ${withdrawal.amount.toFixed(3)} DT refusé.`,
+      link: "/finance",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-rejected:${withdrawal.id}:admin`,
+      requiredPermission: "MANAGE_FINANCE",
+    }),
+  ]);
+
+  return withdrawal;
 }
 
 /**
@@ -284,7 +350,7 @@ export async function payWithdrawal(opts: {
   transactionReference: string;
 }) {
   assertOperator(opts.role);
-  return prisma.$transaction(async (tx) => {
+  const withdrawal = await prisma.$transaction(async (tx) => {
     const withdrawal = await loadForReview(tx, opts.withdrawalId, ["APPROVED"]);
 
     await createWithdrawalPayment(tx, {
@@ -324,4 +390,28 @@ export async function payWithdrawal(opts: {
     });
     return updated;
   });
+
+  await Promise.all([
+    dispatchPartnerPushEvent(withdrawal.partnerId, {
+      eventType: "WITHDRAWAL_PAID",
+      title: "💸 Paiement de retrait effectué",
+      body: `Votre retrait de ${withdrawal.amount.toFixed(3)} DT a été payé.`,
+      link: "/portefeuille",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-paid:${withdrawal.id}:partner`,
+    }),
+    dispatchAdminPushEvent({
+      eventType: "WITHDRAWAL_PAID",
+      title: "💸 Paiement de retrait traité",
+      body: `Paiement de ${withdrawal.amount.toFixed(3)} DT effectué.`,
+      link: "/finance",
+      relatedEntityType: "Withdrawal",
+      relatedEntityId: withdrawal.id,
+      idempotencyKey: `withdrawal-paid:${withdrawal.id}:admin`,
+      requiredPermission: "MANAGE_FINANCE",
+    }),
+  ]);
+
+  return withdrawal;
 }

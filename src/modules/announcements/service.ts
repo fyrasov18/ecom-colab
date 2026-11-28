@@ -7,6 +7,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
 import { notify, getUserLocale } from "@/modules/notifications/service";
+import { dispatchAdminPushEvent } from "@/modules/push/service";
 import { SETTING_DEFAULTS, SETTING_KEYS } from "@/modules/settings/defaults";
 import {
   announcementInputSchema,
@@ -385,9 +386,9 @@ export async function updateAnnouncement(
 }
 
 export async function publishAnnouncement(id: string, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  const announcement = await prisma.$transaction(async (tx) => {
     const before = await tx.announcement.findUniqueOrThrow({ where: { id } });
-    const announcement = await tx.announcement.update({
+    const updated = await tx.announcement.update({
       where: { id },
       data: {
         status: "PUBLISHED",
@@ -401,11 +402,23 @@ export async function publishAnnouncement(id: string, actorId: string) {
       entityType: "Announcement",
       entityId: id,
       before: { status: before.status },
-      after: { status: announcement.status },
+      after: { status: updated.status },
     });
 
-    return announcement;
+    return updated;
   });
+
+  await dispatchAdminPushEvent({
+    eventType: "ANNOUNCEMENT_PUBLISHED",
+    title: "📢 Nouvelle annonce publiée",
+    body: announcement.title,
+    link: "/annonces",
+    relatedEntityType: "Announcement",
+    relatedEntityId: announcement.id,
+    idempotencyKey: `announcement-pub:${announcement.id}`,
+  });
+
+  return announcement;
 }
 
 export async function archiveAnnouncement(id: string, actorId: string) {

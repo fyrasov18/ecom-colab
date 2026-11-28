@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
 import { notifyBackOffice } from "@/modules/notifications/service";
+import { dispatchAdminPushEvent } from "@/modules/push/service";
 import { buildLowStockBody, shouldAlertLowStock } from "./labels";
 import { productSchema, slugify, type ProductInput } from "./schemas";
 
@@ -167,25 +168,38 @@ async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
 export async function createProduct(input: ProductInput, actorId: string) {
   const data = parseInput(input);
   const slug = await uniqueSlug(data.name);
-  return prisma.$transaction(async (tx) => {
-    const product = await tx.product.create({ data: { ...data, slug } });
+  const product = await prisma.$transaction(async (tx) => {
+    const created = await tx.product.create({ data: { ...data, slug } });
     await recordAudit(tx, {
       actorId,
       action: "PRODUCT_CREATED",
       entityType: "Product",
-      entityId: product.id,
+      entityId: created.id,
       after: {
-        name: product.name,
-        slug: product.slug,
-        sellingPrice: product.sellingPrice,
-        categoryId: product.categoryId,
-        isWinning: product.isWinning,
-        isNew: product.isNew,
-        isRecommended: product.isRecommended,
+        name: created.name,
+        slug: created.slug,
+        sellingPrice: created.sellingPrice,
+        categoryId: created.categoryId,
+        isWinning: created.isWinning,
+        isNew: created.isNew,
+        isRecommended: created.isRecommended,
       },
     });
-    return product;
+    return created;
   });
+
+  await dispatchAdminPushEvent({
+    eventType: "PRODUCT_CREATED",
+    title: "📦 Nouveau produit ajouté",
+    body: `Le produit « ${product.name} » a été ajouté au catalogue.`,
+    link: `/produits/${product.id}`,
+    relatedEntityType: "Product",
+    relatedEntityId: product.id,
+    idempotencyKey: `product-created:${product.id}`,
+    requiredPermission: "VIEW_PRODUCTS",
+  });
+
+  return product;
 }
 
 export async function updateProduct(id: string, input: ProductInput, actorId: string) {
@@ -241,19 +255,32 @@ export async function setProductStatus(
   status: ProductStatus,
   actorId: string,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const product = await prisma.$transaction(async (tx) => {
     const before = await tx.product.findUniqueOrThrow({ where: { id } });
-    const product = await tx.product.update({ where: { id }, data: { status } });
+    const updated = await tx.product.update({ where: { id }, data: { status } });
     await recordAudit(tx, {
       actorId,
       action: "PRODUCT_STATUS_CHANGED",
       entityType: "Product",
       entityId: id,
       before: { status: before.status },
-      after: { status: product.status },
+      after: { status: updated.status },
     });
-    return product;
+    return updated;
   });
+
+  await dispatchAdminPushEvent({
+    eventType: status === "ACTIVE" ? "PRODUCT_ACTIVATED" : "PRODUCT_DEACTIVATED",
+    title: status === "ACTIVE" ? "✅ Produit activé" : "⏸️ Produit désactivé",
+    body: `${product.name} → ${status}.`,
+    link: `/produits/${product.id}`,
+    relatedEntityType: "Product",
+    relatedEntityId: product.id,
+    idempotencyKey: `product-status:${product.id}:${status}:${product.updatedAt?.getTime() ?? Date.now()}`,
+    requiredPermission: "VIEW_PRODUCTS",
+  });
+
+  return product;
 }
 
 /**

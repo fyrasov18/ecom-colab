@@ -39,9 +39,12 @@ export default auth((req) => {
   const isPublic =
     pathname === "/login" ||
     pathname === "/register" ||
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/firebase-messaging-sw.js" ||
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/api/cron") ||
-    pathname.startsWith("/api/telegram");
+    pathname.startsWith("/api/telegram") ||
+    pathname.startsWith("/api/blob/uploads/branding/");
 
   const redirectTo = (path: string) =>
     NextResponse.redirect(new URL(path, requestOrigin(req)));
@@ -78,7 +81,7 @@ export default auth((req) => {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|svg|ico)).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|firebase-messaging-sw.js|.*\\.(?:png|jpg|jpeg|webp|svg|ico)).*)",
   ],
 };
 

@@ -11,6 +11,7 @@ import {
   notifyReferralRegistration,
   notifyAdminsPendingPartner,
 } from "@/modules/notifications/service";
+import { dispatchAdminPushEvent } from "@/modules/push/service";
 
 export type RegistrationResult =
   | { ok: true; email: string }
@@ -206,6 +207,16 @@ export async function registerPartner(raw: unknown): Promise<RegistrationResult>
     }
     return { ok: false, error: "Inscription impossible pour le moment. Réessayez." };
   }
+
+  await dispatchAdminPushEvent({
+    eventType: "PARTNER_REGISTERED",
+    title: "🆕 Nouvelle inscription partenaire",
+    body: `Un nouveau partenaire s'est inscrit : ${input.fullName}.`,
+    link: "/partenaires",
+    relatedEntityType: "Partner",
+    idempotencyKey: `partner-reg:${input.email.toLowerCase()}`,
+    requiredPermission: "MANAGE_PARTNERS",
+  });
 
   return { ok: true, email: input.email };
 }

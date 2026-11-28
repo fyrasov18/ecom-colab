@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { d, roundMoney } from "@/lib/money";
 import { getReturnCostRule } from "@/modules/settings/service";
 import { notifyPartnerAccount } from "@/modules/notifications/service";
+import { dispatchPartnerPushEvent } from "@/modules/push/service";
 import { checkAndQualifyOrder } from "@/modules/referrals/qualification";
 import { deriveWalletBalances, evaluateReturnCostRule } from "./rules";
 
@@ -249,6 +250,17 @@ async function settleDueEarningsInTransaction(
           ? "1 gain est désormais disponible et retirable dans votre portefeuille."
           : `${count} gains sont désormais disponibles et retirables dans votre portefeuille.`,
       link: "/portefeuille",
+    });
+    await dispatchPartnerPushEvent(partnerId, {
+      eventType: "BALANCE_UPDATED",
+      title: "💰 Gains débloqués",
+      body:
+        count === 1
+          ? "1 gain est désormais disponible dans votre portefeuille."
+          : `${count} gains sont désormais disponibles dans votre portefeuille.`,
+      link: "/portefeuille",
+      relatedEntityType: "Wallet",
+      relatedEntityId: partnerId,
     });
   }
 

@@ -2,6 +2,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
 import {
+  dispatchAdminPushEvent,
+  dispatchPartnerPushEvent,
+} from "@/modules/push/service";
+import {
   performanceLevelSchema,
   orderLevelsAsLadder,
   evaluateLevelCriteria,
@@ -284,7 +288,7 @@ export async function assignPerformanceLevel(
   actorId: string,
   options?: { reason?: string },
 ) {
-  return prisma.$transaction(async (tx) => {
+  const { partner, changed } = await prisma.$transaction(async (tx) => {
     const before = await tx.partner.findUniqueOrThrow({
       where: { id: partnerId },
       select: { performanceLevelId: true, userId: true },
@@ -297,7 +301,7 @@ export async function assignPerformanceLevel(
         throw new PerformanceLevelError("Impossible d'attribuer un niveau inactif.");
       }
     }
-    const partner = await tx.partner.update({
+    const updated = await tx.partner.update({
       where: { id: partnerId },
       data: { performanceLevelId },
       include: { performanceLevel: true },
@@ -310,7 +314,7 @@ export async function assignPerformanceLevel(
       before: { performanceLevelId: before.performanceLevelId },
       after: {
         performanceLevelId,
-        performanceLevelName: partner.performanceLevel?.name ?? null,
+        performanceLevelName: updated.performanceLevel?.name ?? null,
         reason: options?.reason ?? null,
       },
     });
@@ -322,7 +326,7 @@ export async function assignPerformanceLevel(
             where: { id: before.performanceLevelId },
           })
         : null;
-      const nextLevel = partner.performanceLevel;
+      const nextLevel = updated.performanceLevel;
 
       if (nextLevel) {
         const prevOrder = prevLevel?.sortOrder ?? -1;
@@ -357,8 +361,39 @@ export async function assignPerformanceLevel(
       }
     }
 
-    return partner;
+    return {
+      partner: updated,
+      changed: performanceLevelId !== before.performanceLevelId,
+    };
   });
+
+  if (changed) {
+    const levelLabel = partner.performanceLevel?.name ?? "Standard";
+    const keyBase = `perf-level:${partner.id}:${performanceLevelId ?? "none"}:${partner.updatedAt?.getTime() ?? Date.now()}`;
+    await Promise.all([
+      dispatchPartnerPushEvent(partner.id, {
+        eventType: "PERFORMANCE_LEVEL_CHANGED",
+        title: "🏆 Niveau de performance mis à jour",
+        body: `Votre niveau de performance est désormais : ${levelLabel}.`,
+        link: "/tableau-de-bord",
+        relatedEntityType: "Partner",
+        relatedEntityId: partner.id,
+        idempotencyKey: `${keyBase}:partner`,
+      }),
+      dispatchAdminPushEvent({
+        eventType: "PERFORMANCE_LEVEL_CHANGED",
+        title: "🏆 Niveau partenaire modifié",
+        body: `${partner.displayName} (${partner.code}) → ${levelLabel}.`,
+        link: `/partenaires/${partner.id}`,
+        relatedEntityType: "Partner",
+        relatedEntityId: partner.id,
+        idempotencyKey: `${keyBase}:admin`,
+        requiredPermission: "MANAGE_PARTNERS",
+      }),
+    ]);
+  }
+
+  return partner;
 }
 
 /** Active level for a partner — read inside the order transaction. */

@@ -17,6 +17,11 @@ export const metadata: Metadata = {
     icon: "/brand/app-icon.svg",
     apple: "/brand/app-icon.svg",
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "EcomPartner",
+  },
 };
 
 export default async function RootLayout({

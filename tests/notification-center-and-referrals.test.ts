@@ -15,6 +15,19 @@ import { setPartnerStatus } from "@/modules/partners/service";
 import { prisma } from "@/lib/prisma";
 import type { PrismaClient } from "@prisma/client";
 
+vi.mock("@/modules/push/service", () => ({
+  dispatchAdminPushEvent: vi.fn().mockResolvedValue({
+    notifiedUsers: 0,
+    pushSentDevices: 0,
+    pushFailedDevices: 0,
+  }),
+  dispatchPartnerPushEvent: vi.fn().mockResolvedValue({
+    notifiedUsers: 0,
+    pushSentDevices: 0,
+    pushFailedDevices: 0,
+  }),
+}));
+
 describe("Notification Center & Referral Notifications", () => {
   beforeEach(() => {
     vi.restoreAllMocks();

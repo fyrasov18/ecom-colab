@@ -31,6 +31,8 @@ model User {
   createdAnnouncements Announcement[]         @relation("AnnouncementCreatedBy")
   updatedSuggestions   ProductSuggestion[]      @relation("SuggestionStatusUpdatedBy")
   suggestionHistory    ProductSuggestionHistory[]
+  pushDevices          PushDevice[]
+  pushPreferences      PushNotificationPreference[]
 
   @@index([role, status])
 }
@@ -403,18 +405,61 @@ model Withdrawal {
 }
 
 model Notification {
-  id        String           @id @default(cuid())
-  userId    String
-  type      NotificationType
-  title     String
-  body      String
-  link      String?
-  readAt    DateTime?
-  createdAt DateTime         @default(now())
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String           @id @default(cuid())
+  userId            String
+  type              NotificationType
+  eventType         String?
+  title             String
+  body              String
+  link              String?
+  relatedEntityType String?
+  relatedEntityId   String?
+  idempotencyKey    String?          @unique
+  deliveryStatus    String           @default("IN_APP_ONLY")
+  deliveryError     String?
+  readAt            DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime         @default(now())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
   @@index([createdAt])
+  @@index([eventType])
+  @@index([deliveryStatus])
+  @@index([relatedEntityType, relatedEntityId])
+}
+
+model PushDevice {
+  id         String   @id @default(cuid())
+  userId     String
+  fcmToken   String   @unique
+  deviceType String   @default("desktop")
+  browser    String   @default("Unknown")
+  userAgent  String?
+  isActive   Boolean  @default(true)
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([lastSeenAt])
+}
+
+model PushNotificationPreference {
+  id            String   @id @default(cuid())
+  preferenceKey String   @unique
+  userId        String?
+  role          Role?
+  eventType     String
+  enabled       Boolean  @default(true)
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, eventType])
+  @@index([role, eventType])
 }
 
 model AuditLog {
@@ -632,6 +677,7 @@ enum ReturnKind {
 enum NotificationType {
   ANNOUNCEMENT
   ORDER_STATUS
+  PARTNER
   EARNING
   SETTLEMENT
   WITHDRAWAL

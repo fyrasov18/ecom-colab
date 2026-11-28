@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, Palette, ShieldCheck, User, Users } from "lucide-react";
+import { Bell, ChevronRight, Palette, ShieldCheck, User, Users } from "lucide-react";
 import { requireSession } from "@/lib/rbac";
 import { hasPermission } from "@/lib/permissions";
 import { listFinanceSettings } from "@/modules/settings/service";
@@ -104,6 +104,24 @@ export default async function SettingsPage() {
               <div className="font-semibold text-foreground">{dict.settingsHub.authDesignTitle}</div>
               <div className="text-xs text-muted-foreground">
                 {dict.settingsHub.authDesignDesc}
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
+        </Link>
+
+        <Link
+          href="/parametres/notifications"
+          className="flex items-center justify-between rounded-lg border border-border bg-card p-4 shadow-soft transition-colors hover:border-primary/50 hover:bg-muted/40"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Bell className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="font-semibold text-foreground">Notifications Push (FCM)</div>
+              <div className="text-xs text-muted-foreground">
+                Alertes mobiles temps réel, appareils enregistrés et préférences par événement.
               </div>
             </div>
           </div>

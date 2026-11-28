@@ -43,6 +43,7 @@ import { LogoutButton } from "./logout-button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { LanguageSelector } from "@/components/i18n/language-selector";
 import { NotificationCenterDropdown } from "@/components/notifications/notification-center-dropdown";
+import { PushForegroundListener } from "@/components/push/push-foreground-listener";
 import { DynamicBrandLogo } from "@/components/brand/dynamic-brand-logo";
 import type { ResolvedBranding } from "@/modules/branding/defaults";
 import { PageTransition } from "@/components/ui/page-transition";
@@ -122,6 +123,8 @@ function getAdminNav(t: (k: string) => string): NavGroup[] {
       label: t("nav.system"),
       items: [
         { href: "/notifications", label: t("nav.notifications"), icon: Bell },
+        { href: "/notifications/envoyer", label: "Envoyer une annonce", icon: Megaphone },
+        { href: "/parametres/notifications", label: "Push Notifications", icon: Bell },
         { href: "/parametres", label: t("nav.settings"), icon: Settings },
         { href: "/parametres/administrateurs", label: t("nav.administrators"), icon: Users, superAdminOnly: true },
         { href: "/parametres/compte", label: t("nav.myAccount"), icon: User },
@@ -451,6 +454,7 @@ export function AppShell({
           )}
         >
           <PageTransition>{children}</PageTransition>
+          <PushForegroundListener />
         </main>
       </div>
 

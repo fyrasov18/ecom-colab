@@ -7,6 +7,10 @@ import { getSetting } from "@/modules/settings/service";
 import { SETTING_KEYS } from "@/modules/settings/defaults";
 import { readPartnerLevel } from "@/modules/finance/performance-service";
 import {
+  dispatchAdminPushEvent,
+  dispatchPartnerPushEvent,
+} from "@/modules/push/service";
+import {
   calculateOrderContribution,
   calculateMinimumSellingPrice,
   resolveContributionRate,
@@ -86,7 +90,7 @@ export async function createOrder(
 
   for (let attempt = 1; attempt <= MAX_ORDER_TRANSACTION_ATTEMPTS; attempt++) {
     try {
-      return await prisma.$transaction(
+      const order = await prisma.$transaction(
         async (tx) => {
           const assignment = await tx.partnerProduct.findUnique({
             where: {
@@ -323,6 +327,30 @@ export async function createOrder(
           timeout: 10000,
         },
       );
+
+      await Promise.all([
+        dispatchAdminPushEvent({
+          eventType: "ORDER_CREATED",
+          title: "🛒 Nouvelle commande reçue",
+          body: `Commande #${order.orderNumber} reçue.`,
+          link: `/commandes/${order.id}`,
+          relatedEntityType: "Order",
+          relatedEntityId: order.id,
+          idempotencyKey: `order-created:${order.id}:admin`,
+          requiredPermission: "VIEW_ORDERS",
+        }),
+        dispatchPartnerPushEvent(order.partnerId, {
+          eventType: "ORDER_CREATED",
+          title: "🛒 Commande enregistrée",
+          body: `Votre commande #${order.orderNumber} a bien été soumise.`,
+          link: `/mes-commandes/${order.id}`,
+          relatedEntityType: "Order",
+          relatedEntityId: order.id,
+          idempotencyKey: `order-created:${order.id}:partner`,
+        }),
+      ]);
+
+      return order;
     } catch (err) {
       lastError = err;
       if (
@@ -374,7 +402,7 @@ export async function confirmOrder(
 
   for (let attempt = 1; attempt <= MAX_ORDER_TRANSACTION_ATTEMPTS; attempt++) {
     try {
-      return await prisma.$transaction(
+      const order = await prisma.$transaction(
         async (tx) => {
           const order = await tx.order.findUniqueOrThrow({
             where: { id: orderId },
@@ -549,6 +577,30 @@ export async function confirmOrder(
           timeout: 10000,
         },
       );
+
+      await Promise.all([
+        dispatchAdminPushEvent({
+          eventType: "ORDER_CREATED",
+          title: "🛒 Nouvelle commande reçue",
+          body: `Commande #${order.orderNumber} reçue.`,
+          link: `/commandes/${order.id}`,
+          relatedEntityType: "Order",
+          relatedEntityId: order.id,
+          idempotencyKey: `order-created:${order.id}:admin`,
+          requiredPermission: "VIEW_ORDERS",
+        }),
+        dispatchPartnerPushEvent(order.partnerId, {
+          eventType: "ORDER_CREATED",
+          title: "🛒 Commande enregistrée",
+          body: `Votre commande #${order.orderNumber} a bien été soumise.`,
+          link: `/mes-commandes/${order.id}`,
+          relatedEntityType: "Order",
+          relatedEntityId: order.id,
+          idempotencyKey: `order-created:${order.id}:partner`,
+        }),
+      ]);
+
+      return order;
     } catch (err) {
       lastError = err;
       if (

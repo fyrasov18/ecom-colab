@@ -8,6 +8,7 @@ import type { NotificationType } from "@prisma/client";
 export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   ANNOUNCEMENT: "Annonce",
   ORDER_STATUS: "Commande",
+  PARTNER: "Partenaire",
   EARNING: "Gain",
   SETTLEMENT: "Règlement",
   WITHDRAWAL: "Retrait",
@@ -21,6 +22,7 @@ type Tone = "default" | "secondary" | "outline" | "success" | "warning" | "destr
 export const NOTIFICATION_TYPE_TONES: Record<NotificationType, Tone> = {
   ANNOUNCEMENT: "info",
   ORDER_STATUS: "info",
+  PARTNER: "info",
   EARNING: "success",
   SETTLEMENT: "success",
   WITHDRAWAL: "warning",
