@@ -20,6 +20,9 @@ export const performanceLevelCriteriaSchema = z.object({
   minConfirmationRate: z.coerce.number().min(0).max(100).default(0),
   maxReturnRate: z.coerce.number().min(0).max(100).default(100),
   minTurnover: z.coerce.number().min(0).default(0),
+  // Invited friends who became "active": a referred partner (registration
+  // referral) counts once they have at least one DELIVERED order.
+  minActiveReferrals: z.coerce.number().min(0).default(0),
   color: z.string().default("blue"), // "amber" | "emerald" | "blue" | "purple" | "rose" | "slate" | "indigo" | "bronze" | "silver" | "gold" | "teal" | "cyan" | "orange"
   icon: z.string().default("Award"), // "Award" | "Trophy" | "Star" | "Crown" | "Shield" | "TrendingUp" | "Medal" | "Zap" | "Flame" | "Sparkles" | "Gem" | "Target"
   nameEn: z.string().optional().default(""),
@@ -115,6 +118,8 @@ export type PartnerMetrics = {
   confirmationRate: number;
   returnRate: number;
   turnover: number;
+  /** Invited friends who became active (>= 1 delivered order each). */
+  activeReferrals: number;
 };
 
 export type CriteriaCheck = {
@@ -133,6 +138,7 @@ export type CriteriaEvaluation = {
     confirmationRate: CriteriaCheck;
     returnRate: CriteriaCheck;
     turnover: CriteriaCheck;
+    activeReferrals: CriteriaCheck;
   };
 };
 
@@ -148,6 +154,8 @@ export function evaluateLevelCriteria(
   const confirmationRateMet = metrics.confirmationRate >= (criteria.minConfirmationRate ?? 0);
   const returnRateMet = metrics.returnRate <= (criteria.maxReturnRate ?? 100);
   const turnoverMet = metrics.turnover >= (criteria.minTurnover ?? 0);
+  const activeReferralsMet =
+    (metrics.activeReferrals ?? 0) >= (criteria.minActiveReferrals ?? 0);
 
   const checks = {
     deliveredOrders: {
@@ -175,6 +183,11 @@ export function evaluateLevelCriteria(
       current: metrics.turnover,
       required: criteria.minTurnover ?? 0,
     },
+    activeReferrals: {
+      met: activeReferralsMet,
+      current: metrics.activeReferrals ?? 0,
+      required: criteria.minActiveReferrals ?? 0,
+    },
   };
 
   const metCount = [
@@ -183,12 +196,13 @@ export function evaluateLevelCriteria(
     confirmationRateMet,
     returnRateMet,
     turnoverMet,
+    activeReferralsMet,
   ].filter(Boolean).length;
 
   return {
-    isEligible: metCount === 5,
+    isEligible: metCount === 6,
     metCount,
-    totalCount: 5,
+    totalCount: 6,
     checks,
   };
 }

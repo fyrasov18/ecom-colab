@@ -174,6 +174,7 @@ export function PerformanceLevelsClient({
     minConfirmationRate: 0,
     maxReturnRate: 100,
     minTurnover: 0,
+    minActiveReferrals: 0,
     color: "blue",
     icon: "Award",
     benefits: [] as string[],
@@ -234,6 +235,7 @@ export function PerformanceLevelsClient({
         minConfirmationRate: criteria.minConfirmationRate || 0,
         maxReturnRate: criteria.maxReturnRate ?? 100,
         minTurnover: criteria.minTurnover || 0,
+        minActiveReferrals: criteria.minActiveReferrals || 0,
         color: criteria.color || "blue",
         icon: criteria.icon || "Award",
         benefits: criteria.benefits || [],
@@ -257,6 +259,7 @@ export function PerformanceLevelsClient({
         minConfirmationRate: 80,
         maxReturnRate: 20,
         minTurnover: 2000,
+        minActiveReferrals: 1,
         color: "blue",
         icon: "Award",
         benefits: [],
@@ -721,6 +724,9 @@ export function PerformanceLevelsClient({
                         </span>
                         <span className="text-muted-foreground col-span-2">
                           CA : <strong className="text-foreground">≥ {criteria.minTurnover} TND</strong>
+                        </span>
+                        <span className="text-muted-foreground col-span-2">
+                          Amis invités actifs : <strong className="text-foreground">≥ {criteria.minActiveReferrals ?? 0}</strong>
                         </span>
                       </div>
                     </div>
@@ -1305,7 +1311,7 @@ export function PerformanceLevelsClient({
                     />
                   </div>
 
-                  <div className="space-y-1 sm:col-span-2">
+                  <div className="space-y-1">
                     <label className="font-medium text-foreground">
                       {t("performanceAdmin.minTurnover")}
                     </label>
@@ -1318,6 +1324,24 @@ export function PerformanceLevelsClient({
                         setFormData({
                           ...formData,
                           minTurnover: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-1.5 rounded-md border border-input bg-card text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-medium text-foreground">
+                      {t("performanceAdmin.minActiveReferrals")}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.minActiveReferrals}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          minActiveReferrals: parseInt(e.target.value, 10) || 0,
                         })
                       }
                       className="w-full px-3 py-1.5 rounded-md border border-input bg-card text-xs"
