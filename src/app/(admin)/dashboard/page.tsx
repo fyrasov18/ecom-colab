@@ -31,6 +31,7 @@ import {
 import { getServerLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
+import { PartnerPresenceSummaryCard } from "@/components/presence/partner-presence-ui";
 import type { OrderStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -130,6 +131,8 @@ export default async function DashboardPage() {
         title={t.title}
         description={t.subtitle}
       />
+
+      <PartnerPresenceSummaryCard />
 
       {/* KPI grid */}
       <section aria-label={t.title}>

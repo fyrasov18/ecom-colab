@@ -3,6 +3,7 @@ import { countUnread } from "@/modules/notifications/queries";
 import { AppShell } from "@/components/layout/app-shell";
 import { getPendingPartnerPopup } from "@/modules/announcements/service";
 import { FullscreenPopupModal } from "@/components/announcements/fullscreen-popup-modal";
+import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { resolveBrandingContext } from "@/modules/branding/service";
 
 export default async function PartnerLayout({
@@ -28,6 +29,7 @@ export default async function PartnerLayout({
         role: "Partenaire",
       }}
     >
+      <PresenceHeartbeat />
       <FullscreenPopupModal
         initialPopup={pendingPopup}
         partnerId={user.partnerId!}

@@ -14,6 +14,10 @@ import { PageHeader } from "@/components/ui/page-header";
 import { cn } from "@/lib/utils";
 import { deletePartnerAction } from "./actions";
 import {
+  PartnerPresenceBadge,
+  PartnerPresenceSummaryCard,
+} from "@/components/presence/partner-presence-ui";
+import {
   Table,
   TableBody,
   TableCell,
@@ -124,6 +128,8 @@ export default async function PartnersPage({
       )}
 
       {/* Filters */}
+      <PartnerPresenceSummaryCard />
+
       <form className="flex flex-wrap items-end gap-3" method="GET" role="search">
         <div className="relative min-w-56 flex-1">
           <Search
@@ -189,6 +195,7 @@ export default async function PartnersPage({
                 <TableHead className="hidden lg:table-cell">{t.totalOrders}</TableHead>
                 <TableHead className="hidden xl:table-cell">{t.balance}</TableHead>
                 <TableHead>{t.status}</TableHead>
+                <TableHead className="hidden md:table-cell">Présence</TableHead>
                 <TableHead className="w-[100px] text-right">{c.actions}</TableHead>
               </TableRow>
             </TableHeader>
@@ -223,6 +230,9 @@ export default async function PartnersPage({
                   </TableCell>
                   <TableCell>
                     <PartnerStatusBadge status={p.status} label={getPartnerStatusLabel(p.status)} />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <PartnerPresenceBadge partnerId={p.id} />
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
