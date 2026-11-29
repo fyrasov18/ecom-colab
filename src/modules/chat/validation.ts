@@ -6,6 +6,20 @@
  */
 
 export const MAX_CHAT_MESSAGE_GRAPHEMES = 500;
+export const MAX_CHAT_NUMERIC_DIGITS = 3;
+export const PHONE_NUMBER_OR_DIGITS_ERROR =
+  "Sending phone numbers is not allowed. Messages can contain a maximum of 3 digits.";
+
+export function countNumericDigits(text: string): number {
+  if (!text) return 0;
+  const normalized = text.normalize("NFKC");
+  const matches = normalized.match(/\p{Nd}/gu);
+  return matches ? matches.length : 0;
+}
+
+export function exceedsMaxDigits(text: string): boolean {
+  return countNumericDigits(text) > MAX_CHAT_NUMERIC_DIGITS;
+}
 
 const graphemeSegmenter =
   typeof Intl !== "undefined" && "Segmenter" in Intl
@@ -54,6 +68,13 @@ export function validateChatMessageContent(
     return {
       ok: false,
       error: "Les liens externes (URL) sont interdits dans le chat.",
+    };
+  }
+
+  if (exceedsMaxDigits(rawContent)) {
+    return {
+      ok: false,
+      error: PHONE_NUMBER_OR_DIGITS_ERROR,
     };
   }
 

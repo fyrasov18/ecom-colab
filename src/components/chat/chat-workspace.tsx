@@ -31,7 +31,9 @@ import { NativeSelect } from "@/components/ui/native-select";
 import {
   containsExternalUrl,
   countGraphemes,
+  exceedsMaxDigits,
   MAX_CHAT_MESSAGE_GRAPHEMES,
+  PHONE_NUMBER_OR_DIGITS_ERROR,
 } from "@/modules/chat/validation";
 
 export type ChatConversationDTO = {
@@ -338,13 +340,15 @@ export function ChatWorkspace({
 
   const graphemeCount = countGraphemes(draft);
   const hasUrl = containsExternalUrl(draft);
+  const hasTooManyDigits = exceedsMaxDigits(draft);
   const canSend =
     Boolean(activeId) &&
     !activeDisabled &&
     !sending &&
     draft.trim().length > 0 &&
     graphemeCount <= MAX_CHAT_MESSAGE_GRAPHEMES &&
-    !hasUrl;
+    !hasUrl &&
+    !hasTooManyDigits;
 
   function handleDraftChange(val: string) {
     setDraft(val);
@@ -1075,6 +1079,13 @@ export function ChatWorkspace({
                 <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-destructive">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   <span>Les liens externes (URL) sont interdits dans le chat.</span>
+                </div>
+              )}
+
+              {hasTooManyDigits && (
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-destructive">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>{PHONE_NUMBER_OR_DIGITS_ERROR}</span>
                 </div>
               )}
 

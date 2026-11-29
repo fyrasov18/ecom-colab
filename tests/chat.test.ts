@@ -39,6 +39,8 @@ vi.mock("@/modules/notifications/service", () => ({ notifyMany: mockNotifyMany }
 import {
   containsExternalUrl,
   countGraphemes,
+  countNumericDigits,
+  PHONE_NUMBER_OR_DIGITS_ERROR,
   validateChatMessageContent,
 } from "@/modules/chat/validation";
 import {
@@ -102,6 +104,59 @@ describe("Chat System Validation, Security & Messaging", () => {
     expect(containsExternalUrl("Go to www.google.com")).toBe(true);
     expect(containsExternalUrl("Click bit.ly/abc123")).toBe(true);
     expect(validateChatMessageContent("Bonjour 👍🚀").ok).toBe(true);
+  });
+
+  it("blocks phone numbers and messages exceeding 3 numeric digits (including Arabic-Indic)", () => {
+    const rejectedCases = [
+      "+21625123456",
+      "23123456",
+      "23 123 456",
+      "23-123-456",
+      "23.123.456",
+      "Call me at 23 123 456",
+      "٢٣١٢٣٤٥٦",
+      "اتصل بي ٢٣ ١٢٣ ٤٥٦",
+      "1234",
+    ];
+
+    for (const sample of rejectedCases) {
+      const res = validateChatMessageContent(sample);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe(PHONE_NUMBER_OR_DIGITS_ERROR);
+      }
+    }
+
+    expect(countNumericDigits("السعر ٢٥٠ دينار")).toBe(3);
+    expect(validateChatMessageContent("Hello").ok).toBe(true);
+    expect(validateChatMessageContent("Price: 250 DT").ok).toBe(true);
+    expect(validateChatMessageContent("Delivery in 2 days").ok).toBe(true);
+    expect(validateChatMessageContent("السعر ٢٥٠ دينار").ok).toBe(true);
+  });
+
+  it("enforces the 3-digit limit equally for Admins, Super Admins, and Broadcasts", async () => {
+    mockPrisma.chatConversation.findUnique.mockResolvedValue({
+      id: "conv_priv_1",
+      type: "PRIVATE",
+      isDisabled: false,
+      privateAdminId: "admin_1",
+      privatePartnerId: "partner_u_a",
+      participants: [
+        { userId: "admin_1", isActive: true },
+        { userId: "partner_u_a", isActive: true },
+      ],
+    });
+
+    await expect(
+      sendChatMessage(adminActor, "conv_priv_1", { content: "Call +21625123456" }),
+    ).rejects.toThrow(PHONE_NUMBER_OR_DIGITS_ERROR);
+
+    await expect(
+      sendDirectChatBroadcast(adminActor, {
+        content: "Contactez 23 123 456",
+        allActivePartners: true,
+      }),
+    ).rejects.toThrow(PHONE_NUMBER_OR_DIGITS_ERROR);
   });
 
   it("blocks Partner-to-Partner private conversations", async () => {
