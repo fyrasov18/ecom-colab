@@ -1,6 +1,7 @@
 import { requireSession } from "@/lib/rbac";
 import { countUnread } from "@/modules/notifications/queries";
 import { AppShell } from "@/components/layout/app-shell";
+import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { resolveBrandingContext } from "@/modules/branding/service";
 
 export default async function AdminLayout({
@@ -26,6 +27,7 @@ export default async function AdminLayout({
         role: user.role === "SUPER_ADMIN" ? "Super Admin" : "Admin / Ops",
       }}
     >
+      <PresenceHeartbeat />
       {children}
     </AppShell>
   );
