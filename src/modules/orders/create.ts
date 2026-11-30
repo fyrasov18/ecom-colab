@@ -18,6 +18,10 @@ import {
   type FinancialSnapshot,
 } from "@/modules/finance/contribution-engine";
 import {
+  computeConfirmationServiceSplit,
+} from "@/modules/confirmation/constants";
+import { notifyConfirmationAgentsNewOrder } from "@/modules/confirmation/service";
+import {
   CONFIRMATION_TEXT,
   createOrderSchema,
   unconfirmedOrderSchema,
@@ -78,13 +82,24 @@ export async function createOrder(
   ctx: { partnerId: string; actorId: string },
   opts?: { unconfirmed?: boolean },
 ) {
-  const isUnconfirmedMode = opts?.unconfirmed === true || input.confirmed === false || !("confirmed" in input) || input.confirmed !== "on";
+  const confirmationMethod =
+    "confirmationMethod" in input && input.confirmationMethod === "PLATFORM_SERVICE"
+      ? "PLATFORM_SERVICE"
+      : "PARTNER";
+
+  const isUnconfirmedMode =
+    opts?.unconfirmed === true ||
+    confirmationMethod === "PLATFORM_SERVICE" ||
+    input.confirmed === false ||
+    !("confirmed" in input) ||
+    input.confirmed !== "on";
+
   const data = isUnconfirmedMode
-    ? unconfirmedOrderSchema.parse(input)
-    : createOrderSchema.parse(input);
+    ? unconfirmedOrderSchema.parse({ ...input, confirmationMethod })
+    : createOrderSchema.parse({ ...input, confirmationMethod });
 
   const { partnerId, actorId } = ctx;
-  const isConfirmed = !isUnconfirmedMode && data.confirmed === "on";
+  const isConfirmed = confirmationMethod === "PARTNER" && !isUnconfirmedMode && data.confirmed === "on";
 
   let lastError: unknown;
 
@@ -183,10 +198,21 @@ export async function createOrder(
             );
           }
 
+          // ── Insufficient Commission Protection for PLATFORM_SERVICE ──
+          if (confirmationMethod === "PLATFORM_SERVICE") {
+            const split = computeConfirmationServiceSplit(
+              calculation.partnerEarning,
+              calculation.platformShare,
+            );
+            if (!split.eligible) {
+              throw new OrderError(split.reason);
+            }
+          }
+
           // ── Snapshot integrity verification ──
           const initialSnapshot: FinancialSnapshot = calculation.snapshot;
 
-          if (isConfirmed && data.previewSnapshot) {
+          if ((isConfirmed || confirmationMethod === "PLATFORM_SERVICE") && data.previewSnapshot) {
             let parsedPreview: FinancialSnapshot;
             try {
               parsedPreview =
@@ -241,13 +267,24 @@ export async function createOrder(
             ? (calculation.snapshot as unknown as Prisma.InputJsonValue)
             : Prisma.JsonNull;
 
+          const isPlatformService = confirmationMethod === "PLATFORM_SERVICE";
+          const projectedNetEarning = isPlatformService
+            ? calculation.partnerEarning.minus(1.2)
+            : calculation.partnerEarning;
+
           const order = await tx.order.create({
             data: {
               orderNumber,
               partnerId,
               createdById: actorId,
               customerId: customer.id,
-              status: "CONFIRMED",
+              status: isPlatformService ? "PENDING_CONFIRMATION" : "CONFIRMED",
+              confirmationMethod,
+              confirmationStatus: isPlatformService ? "PENDING_CONFIRMATION" : "CONFIRMED",
+              confirmedByUserId: isConfirmed ? actorId : null,
+              confirmationCompletedAt: confirmedAt,
+              grossPartnerEarning: calculation.partnerEarning.toFixed(3),
+              netPartnerEarning: projectedNetEarning.toFixed(3),
               quantity,
               notes: data.notes || null,
               partnerConfirmedAt: confirmedAt,
@@ -286,14 +323,23 @@ export async function createOrder(
 
           await alertIfLowStock(tx, updated, product);
 
+          if (isPlatformService) {
+            await notifyConfirmationAgentsNewOrder(tx, {
+              id: order.id,
+              orderNumber: order.orderNumber,
+            });
+          }
+
           await tx.orderStatusHistory.create({
             data: {
               orderId: order.id,
-              newStatus: "CONFIRMED",
+              newStatus: isPlatformService ? "PENDING_CONFIRMATION" : "CONFIRMED",
               changedById: actorId,
-              reason: isConfirmed
-                ? `Commande créée et confirmée — ${CONFIRMATION_TEXT}`
-                : "Commande créée (en attente de confirmation)",
+              reason: isPlatformService
+                ? "Commande soumise au service de confirmation Ecom Partner"
+                : isConfirmed
+                  ? `Commande créée et confirmée — ${CONFIRMATION_TEXT}`
+                  : "Commande créée (en attente de confirmation)",
             },
           });
 

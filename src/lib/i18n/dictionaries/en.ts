@@ -72,6 +72,11 @@ export const en: TranslationDictionary = {
     emptyTitle: "No items found",
     emptySubtitle: "There is no data to display at this time.",
   },
+  confirmation: {
+    navGroup: "Confirmation",
+    dashboard: "Confirmation Queue",
+    myEarnings: "My Earnings",
+  },
   nav: {
     operations: "Operations",
     catalogue: "Catalog",
@@ -121,6 +126,7 @@ export const en: TranslationDictionary = {
   },
   statuses: {
     order: {
+      PENDING_CONFIRMATION: "Pending Confirmation",
       CONFIRMED: "Confirmed",
       VALIDATED: "Validated",
       ON_HOLD: "On Hold",

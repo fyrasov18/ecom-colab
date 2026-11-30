@@ -70,6 +70,11 @@ export const fr = {
     emptyTitle: "Aucun élément trouvé",
     emptySubtitle: "Il n'y a aucune donnée à afficher pour le moment.",
   },
+  confirmation: {
+    navGroup: "Confirmation",
+    dashboard: "File de confirmation",
+    myEarnings: "Mes gains",
+  },
   nav: {
     operations: "Opérations",
     catalogue: "Catalogue",
@@ -119,6 +124,7 @@ export const fr = {
   },
   statuses: {
     order: {
+      PENDING_CONFIRMATION: "En attente de confirmation",
       CONFIRMED: "Confirmée",
       VALIDATED: "Validée",
       ON_HOLD: "En attente",

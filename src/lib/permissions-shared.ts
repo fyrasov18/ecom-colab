@@ -20,6 +20,8 @@ export const PERMISSIONS = {
   VIEW_STOCKS: "VIEW_STOCKS",
   VIEW_ORDERS: "VIEW_ORDERS",
   MANAGE_ORDERS: "MANAGE_ORDERS",
+  VIEW_CONFIRMATION_SERVICE: "VIEW_CONFIRMATION_SERVICE",
+  MANAGE_CONFIRMATION_SERVICE: "MANAGE_CONFIRMATION_SERVICE",
   VIEW_COMMISSIONS: "VIEW_COMMISSIONS",
   MANAGE_FINANCE: "MANAGE_FINANCE",
   VIEW_ANALYTICS: "VIEW_ANALYTICS",
@@ -89,6 +91,16 @@ export const PERMISSION_METADATA: Record<
     category: "Commandes & Logistique",
     label: "Gérer commandes & expéditions",
     description: "Traitement des statuts de commande, colisage et logistique.",
+  },
+  VIEW_CONFIRMATION_SERVICE: {
+    category: "Commandes & Logistique",
+    label: "Consulter le service de confirmation",
+    description: "Accès aux commandes du service de confirmation et aux performances des agents.",
+  },
+  MANAGE_CONFIRMATION_SERVICE: {
+    category: "Commandes & Logistique",
+    label: "Gérer le service de confirmation",
+    description: "Gestion des agents de confirmation, réassignations, paiements et ajustements.",
   },
   VIEW_COMMISSIONS: {
     category: "Finance",

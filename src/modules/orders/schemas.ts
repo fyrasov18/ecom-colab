@@ -23,7 +23,7 @@ const phoneSchema = z
 export const CONFIRMATION_TEXT =
   "Je confirme que le client a accepté la commande et les conditions de livraison.";
 
-export const createOrderSchema = z.object({
+export const createOrderBaseSchema = z.object({
   productId: z.string().min(1, "Produit requis"),
   quantity: z.coerce.number().int().min(1, "Quantité minimale : 1").max(99),
   /**
@@ -44,26 +44,31 @@ export const createOrderSchema = z.object({
   city: z.string().trim().min(1, "Ville requise").max(80),
   address: z.string().trim().min(5, "Adresse requise").max(400),
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  confirmationMethod: z.enum(["PARTNER", "PLATFORM_SERVICE"]).default("PARTNER"),
   /**
-   * CRITICAL business rule — the partner personally confirmed the order
-   * with the customer BEFORE creating it in the platform.
+   * Required when confirmationMethod === "PARTNER".
+   * Not required when confirmationMethod === "PLATFORM_SERVICE".
    */
-  confirmed: z.literal("on", {
-    errorMap: () => ({
-      message:
-        "Vous devez confirmer que le client a accepté la commande et les conditions de livraison.",
-    }),
-  }),
+  confirmed: z.union([z.literal("on"), z.boolean()]).optional(),
   previewSnapshot: z.string().optional().or(z.record(z.unknown()).optional()),
 });
 
-export type CreateOrderInput = z.infer<typeof createOrderSchema>;
-
-export const unconfirmedOrderSchema = createOrderSchema.extend({
-  confirmed: z.union([z.literal("on"), z.boolean()]).optional(),
+export const createOrderSchema = createOrderBaseSchema.superRefine((val, ctx) => {
+  if (val.confirmationMethod === "PARTNER" && val.confirmed !== "on") {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["confirmed"],
+      message:
+        "Vous devez confirmer que le client a accepté la commande et les conditions de livraison.",
+    });
+  }
 });
 
-export type CreateUnconfirmedOrderInput = z.infer<typeof unconfirmedOrderSchema>;
+export type CreateOrderInput = z.input<typeof createOrderBaseSchema>;
+
+export const unconfirmedOrderSchema = createOrderBaseSchema;
+
+export type CreateUnconfirmedOrderInput = z.input<typeof unconfirmedOrderSchema>;
 
 export const statusChangeSchema = z.object({
   orderId: z.string().min(1),
@@ -85,6 +90,7 @@ export const statusChangeSchema = z.object({
 export const orderListFilterSchema = z.object({
   q: z.string().trim().optional(),
   status: z.enum([
+    "PENDING_CONFIRMATION",
     "CONFIRMED",
     "VALIDATED",
     "ON_HOLD",

@@ -3,6 +3,7 @@ import type { OrderStatus } from "@prisma/client";
 /** French labels + badge variants shared by admin and partner UIs. */
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  PENDING_CONFIRMATION: "En attente de confirmation",
   CONFIRMED: "Confirmée",
   VALIDATED: "Validée",
   ON_HOLD: "En attente",
@@ -26,6 +27,7 @@ export type BadgeTone = "success" | "secondary" | "warning" | "destructive" | "i
  *  REFUSED + RETURNED red / CANCELLED grey.)
  */
 export const ORDER_STATUS_TONES: Record<OrderStatus, BadgeTone> = {
+  PENDING_CONFIRMATION: "warning",
   CONFIRMED: "info",
   VALIDATED: "info",
   ON_HOLD: "warning",
@@ -45,6 +47,7 @@ export const ORDER_STATUS_TONES: Record<OrderStatus, BadgeTone> = {
  * two never drift apart.
  */
 export const ORDER_STATUS_CLASSES: Record<OrderStatus, string> = {
+  PENDING_CONFIRMATION: "border-transparent bg-amber-100 text-amber-800",
   CONFIRMED: "border-transparent bg-info-100 text-info-700",
   VALIDATED: "border-transparent bg-brand-100 text-brand-800",
   ON_HOLD: "border-transparent bg-warning-100 text-warning-700",
@@ -59,6 +62,7 @@ export const ORDER_STATUS_CLASSES: Record<OrderStatus, string> = {
 };
 
 export const ORDER_FILTER_STATUSES: OrderStatus[] = [
+  "PENDING_CONFIRMATION",
   "CONFIRMED",
   "VALIDATED",
   "ON_HOLD",

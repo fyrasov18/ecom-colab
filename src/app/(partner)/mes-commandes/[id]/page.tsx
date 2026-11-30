@@ -6,6 +6,11 @@ import { requireSession } from "@/lib/rbac";
 import { getPartnerOrder } from "@/modules/orders/queries";
 import { PIPELINE, ORDER_STEP_LABELS } from "@/modules/orders/transitions";
 import { ORDER_STATUS_LABELS } from "@/modules/orders/labels";
+import {
+  CONFIRMATION_METHOD_LABELS,
+  CONFIRMATION_STATUS_CLASSES,
+  CONFIRMATION_STATUS_LABELS,
+} from "@/modules/confirmation/constants";
 import { formatPrice } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -141,9 +146,42 @@ export default async function PartnerOrderDetailPage({
                 {formatPrice(Number(order.unitSellingPrice) * order.quantity)} {currencySymbol}
               </strong>
             </p>
-            <p className="font-medium text-primary">
-              {t.partnerEarning} : {formatPrice(order.partnerEarning)} {currencySymbol}
+            <p className="pt-2 text-muted-foreground">
+              Confirmation :{" "}
+              <strong>{CONFIRMATION_METHOD_LABELS[order.confirmationMethod]}</strong>
             </p>
+            {order.confirmationMethod === "PLATFORM_SERVICE" && (
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">Suivi confirmation :</span>
+                <Badge className={CONFIRMATION_STATUS_CLASSES[order.confirmationStatus]}>
+                  {CONFIRMATION_STATUS_LABELS[order.confirmationStatus]}
+                </Badge>
+              </div>
+            )}
+            {order.confirmationMethod === "PLATFORM_SERVICE" &&
+            order.grossPartnerEarning != null ? (
+              <div className="space-y-0.5 rounded-md bg-muted/40 p-2 text-xs">
+                <p>
+                  Commission brute :{" "}
+                  <strong>{formatPrice(order.grossPartnerEarning)} {currencySymbol}</strong>
+                </p>
+                <p className="text-muted-foreground">
+                  Frais service confirmation :{" "}
+                  <strong>
+                    {Number(order.confirmationFee) > 0
+                      ? `− ${formatPrice(order.confirmationFee)} ${currencySymbol}`
+                      : "0.000 (appliqué uniquement si confirmée)"}
+                  </strong>
+                </p>
+                <p className="font-medium text-primary">
+                  {t.partnerEarning} : {formatPrice(order.partnerEarning)} {currencySymbol}
+                </p>
+              </div>
+            ) : (
+              <p className="font-medium text-primary">
+                {t.partnerEarning} : {formatPrice(order.partnerEarning)} {currencySymbol}
+              </p>
+            )}
             {order.status === "DELIVERED" && order.settlementDueAt ? (
               <p className="text-xs text-muted-foreground">
                 {locale === "ar" ? "متاح في " : locale === "en" ? "Available on " : "Disponible le "}{formatDate(order.settlementDueAt, false)}
@@ -180,7 +218,11 @@ export default async function PartnerOrderDetailPage({
           previewSnapshot={order.initialSnapshot ? JSON.stringify(order.initialSnapshot) : undefined}
         />
       )}
-      {order.status === "CONFIRMED" && <CancelOrderForm orderId={order.id} />}
+      {(order.status === "CONFIRMED" ||
+        (order.status === "PENDING_CONFIRMATION" &&
+          order.confirmationStatus === "PENDING_CONFIRMATION")) && (
+        <CancelOrderForm orderId={order.id} />
+      )}
     </div>
   );
 }

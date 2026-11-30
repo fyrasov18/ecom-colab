@@ -15,7 +15,7 @@ export class LedgerError extends Error {}
 /** Ledger rows are append-only: an entry is created once, never updated. */
 export type LedgerEntryInput = {
   partnerId: string;
-  type: "PARTNER_EARNING" | "RETURN_COST" | "WITHDRAWAL" | "ADJUSTMENT";
+  type: "PARTNER_EARNING" | "CONFIRMATION_FEE" | "RETURN_COST" | "WITHDRAWAL" | "ADJUSTMENT";
   amount: Prisma.Decimal | string | number;
   status: "PENDING" | "AVAILABLE";
   idempotencyKey: string;
@@ -119,9 +119,23 @@ export async function createPartnerEarning(
     partnerId: string;
     partnerEarning: Prisma.Decimal | string | number;
     settlementDueAt: Date | null;
+    confirmationMethod?: string | null;
+    confirmationFee?: Prisma.Decimal | string | number | null;
+    grossPartnerEarning?: Prisma.Decimal | string | number | null;
   },
 ) {
-  const amount = roundMoney(d(order.partnerEarning));
+  // For PLATFORM_SERVICE orders where the 1.200 DT fee was already debited as
+  // CONFIRMATION_FEE at confirmation time, credit grossPartnerEarning here so
+  // the net wallet impact is exactly (gross - 1.200) without double-deducting.
+  const hasSeparateConfirmationFee =
+    order.confirmationMethod === "PLATFORM_SERVICE" &&
+    order.confirmationFee != null &&
+    d(order.confirmationFee).greaterThan(0) &&
+    order.grossPartnerEarning != null;
+
+  const amount = roundMoney(
+    d(hasSeparateConfirmationFee ? order.grossPartnerEarning! : order.partnerEarning),
+  );
   if (!amount.greaterThan(0)) {
     // Nothing to settle — never create empty money movements.
     return null;

@@ -27,6 +27,7 @@ export const WITHDRAWAL_STATUS_VARIANTS: Record<
 
 export const LEDGER_TYPE_LABELS: Record<FinancialTransactionType, string> = {
   PARTNER_EARNING: "Gain partenaire",
+  CONFIRMATION_FEE: "Frais de confirmation",
   RETURN_COST: "Coût retour / refus",
   WITHDRAWAL: "Retrait",
   ADJUSTMENT: "Ajustement",

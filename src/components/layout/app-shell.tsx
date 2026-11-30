@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Percent,
+  PhoneCall,
   PieChart,
   ScrollText,
   Settings,
@@ -56,7 +57,7 @@ type NavGroup = { label: string; items: NavItem[] };
 
 export type AppShellProps = {
   /** Which nav set to render; also drives content width and mobile nav. */
-  scope: "admin" | "partenaire";
+  scope: "admin" | "partenaire" | "confirmation";
   user: { firstName: string; lastName: string; role: string };
   /** Unread notifications for this user; drives the bell pill. */
   unreadCount?: number;
@@ -90,6 +91,7 @@ function getAdminNav(t: (k: string) => string): NavGroup[] {
       items: [
         { href: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard },
         { href: "/commandes", label: t("nav.orders"), icon: ShoppingCart },
+        { href: "/confirmation-service", label: "Confirmation", icon: PhoneCall },
         { href: "/logistique", label: t("nav.logistics"), icon: Truck },
         { href: "/clients", label: t("nav.clients"), icon: Contact },
       ],
@@ -175,6 +177,27 @@ function getPartnerBottom(t: (k: string) => string): NavItem[] {
     { href: "/nouvelle-commande", label: t("nav.newOrder"), icon: FilePlus2 },
     { href: "/mes-commandes", label: t("nav.myOrders"), icon: ShoppingCart },
     { href: "/mes-performances", label: t("nav.myPerformances"), icon: PieChart },
+  ];
+}
+
+function getConfirmationNav(t: (k: string) => string): NavGroup[] {
+  return [
+    {
+      label: t("confirmation.navGroup") || "Confirmation",
+      items: [
+        { href: "/confirmation", label: t("confirmation.dashboard") || "File de confirmation", icon: PhoneCall },
+        { href: "/confirmation/gains", label: t("confirmation.myEarnings") || "Mes gains", icon: Wallet },
+        { href: "/confirmation/notifications", label: t("nav.notifications"), icon: Bell },
+      ],
+    },
+  ];
+}
+
+function getConfirmationBottom(t: (k: string) => string): NavItem[] {
+  return [
+    { href: "/confirmation", label: t("confirmation.dashboard") || "Commandes", icon: PhoneCall },
+    { href: "/confirmation/gains", label: t("confirmation.myEarnings") || "Mes gains", icon: Wallet },
+    { href: "/confirmation/notifications", label: t("nav.notifications"), icon: Bell },
   ];
 }
 
@@ -272,6 +295,8 @@ export function AppShell({
   const adminNav = useMemo(() => getAdminNav(t), [t]);
   const partnerNav = useMemo(() => getPartnerNav(t), [t]);
   const partnerBottom = useMemo(() => getPartnerBottom(t), [t]);
+  const confirmationNav = useMemo(() => getConfirmationNav(t), [t]);
+  const confirmationBottom = useMemo(() => getConfirmationBottom(t), [t]);
 
   const groups =
     scope === "admin"
@@ -279,11 +304,18 @@ export function AppShell({
           ...g,
           items: g.items.filter((i) => !i.superAdminOnly || isSuperAdmin),
         }))
-      : partnerNav;
+      : scope === "confirmation"
+        ? confirmationNav
+        : partnerNav;
 
   const fullName = `${user.firstName} ${user.lastName}`;
   const badge = formatUnreadCount(unreadCount);
-  const notificationsHref = scope === "admin" ? "/notifications" : "/mes-notifications";
+  const notificationsHref =
+    scope === "admin"
+      ? "/notifications"
+      : scope === "confirmation"
+        ? "/confirmation/notifications"
+        : "/mes-notifications";
 
   return (
     <div
@@ -459,17 +491,17 @@ export function AppShell({
         >
           <PageTransition>{children}</PageTransition>
           <PushForegroundListener />
-          <FloatingChatWidget />
+          {scope !== "confirmation" && <FloatingChatWidget />}
         </main>
       </div>
 
-      {/* Partner mobile bottom navigation */}
-      {scope === "partenaire" && (
+      {/* Partner / Confirmation Agent mobile bottom navigation */}
+      {(scope === "partenaire" || scope === "confirmation") && (
         <nav
           className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-card lg:hidden"
           aria-label="Navigation mobile"
         >
-          {partnerBottom.map((item) => {
+          {(scope === "confirmation" ? confirmationBottom : partnerBottom).map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             return (
@@ -575,11 +607,16 @@ function Brand({
   compact = false,
   branding,
 }: {
-  scope: "admin" | "partenaire";
+  scope: "admin" | "partenaire" | "confirmation";
   compact?: boolean;
   branding?: ResolvedBranding | null;
 }) {
-  const homeHref = scope === "admin" ? "/dashboard" : "/tableau-de-bord";
+  const homeHref =
+    scope === "admin"
+      ? "/dashboard"
+      : scope === "confirmation"
+        ? "/confirmation"
+        : "/tableau-de-bord";
   const brandName = branding?.name || "EcomPartner";
 
   if (compact) {
@@ -602,7 +639,7 @@ function Brand({
         <DynamicBrandLogo variant="compact" theme="dark" branding={branding} />
       </div>
       <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/20 uppercase tracking-wider shrink-0">
-        {scope === "admin" ? "Ops" : "Partner"}
+        {scope === "admin" ? "Ops" : scope === "confirmation" ? "Confirmatrice" : "Partner"}
       </span>
     </Link>
   );

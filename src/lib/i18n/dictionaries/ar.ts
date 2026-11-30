@@ -72,6 +72,11 @@ export const ar: TranslationDictionary = {
     emptyTitle: "لا توجد عناصر",
     emptySubtitle: "لا توجد بيانات متاحة للعرض في الوقت الحالي.",
   },
+  confirmation: {
+    navGroup: "التأكيد",
+    dashboard: "قائمة التأكيد",
+    myEarnings: "أرباحي",
+  },
   nav: {
     operations: "العمليات",
     catalogue: "الكتالوج",
@@ -121,6 +126,7 @@ export const ar: TranslationDictionary = {
   },
   statuses: {
     order: {
+      PENDING_CONFIRMATION: "في انتظار التأكيد",
       CONFIRMED: "مؤكدة",
       VALIDATED: "تم التحقق",
       ON_HOLD: "معلقة",

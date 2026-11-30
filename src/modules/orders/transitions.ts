@@ -25,6 +25,11 @@ const PARTNER_CANCEL: Role[] = ["SUPER_ADMIN", "ADMIN", "PARTNER"];
 const ALL: Role[] = ["SUPER_ADMIN", "ADMIN", "PARTNER"];
 
 export const TRANSITIONS: Record<OrderStatus, Transition[]> = {
+  PENDING_CONFIRMATION: [
+    // Only the Confirmation Service workflow moves PENDING_CONFIRMATION -> CONFIRMED,
+    // or a Partner/Admin can cancel before confirmation starts/completes (restock).
+    { to: "CANCELLED", roles: PARTNER_CANCEL, reason: "REQUIRED", restock: true },
+  ],
   CONFIRMED: [
     { to: "VALIDATED", roles: OPERATOR, reason: "NONE" },
     { to: "CANCELLED", roles: PARTNER_CANCEL, reason: "REQUIRED", restock: true },
