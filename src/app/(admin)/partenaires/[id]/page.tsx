@@ -45,6 +45,7 @@ import {
 } from "../actions";
 import { changePartnerLevel } from "../../parametres/performance-actions";
 import { AssignProductForm } from "./assign-product-form";
+import { PartnerPresenceBadge } from "@/components/presence/partner-presence-ui";
 import { getServerLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 
@@ -147,6 +148,7 @@ export default async function PartnerDetailPage({
         description={
           <span className="flex flex-wrap items-center gap-2">
             <PartnerStatusBadge status={partner.status} />
+            <PartnerPresenceBadge partnerId={partner.id} />
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <span className="font-mono text-xs">{partner.code}</span>
               <span>·</span>

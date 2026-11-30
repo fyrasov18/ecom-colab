@@ -16,6 +16,7 @@ model User {
   lastName            String
   role                Role                   @default(PARTNER)
   status              UserStatus             @default(ACTIVE)
+  lastSeenAt          DateTime?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
   auditLogs           AuditLog[]
