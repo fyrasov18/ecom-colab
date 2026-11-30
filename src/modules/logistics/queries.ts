@@ -44,6 +44,14 @@ export function getLane(key: string): LaneDef {
 export async function getLaneCounts(): Promise<Record<LaneKey, number>> {
   const grouped = await prisma.order.groupBy({
     by: ["status"],
+    where: {
+      NOT: {
+        AND: [
+          { confirmationMethod: "PLATFORM_SERVICE" },
+          { confirmationStatus: { not: "CONFIRMED" } },
+        ],
+      },
+    },
     _count: { _all: true },
   });
   const byStatus = new Map(grouped.map((g) => [g.status, g._count._all]));
@@ -64,7 +72,17 @@ export async function getLaneOrders(
   filters: { q?: string; partnerId?: string; page?: number } = {},
 ) {
   const page = Math.max(1, filters.page ?? 1);
-  const and: Prisma.OrderWhereInput[] = [{ status: { in: lane.statuses } }];
+  const and: Prisma.OrderWhereInput[] = [
+    { status: { in: lane.statuses } },
+    {
+      NOT: {
+        AND: [
+          { confirmationMethod: "PLATFORM_SERVICE" },
+          { confirmationStatus: { not: "CONFIRMED" } },
+        ],
+      },
+    },
+  ];
   if (filters.partnerId) and.push({ partnerId: filters.partnerId });
   if (filters.q) {
     const q = filters.q.trim();

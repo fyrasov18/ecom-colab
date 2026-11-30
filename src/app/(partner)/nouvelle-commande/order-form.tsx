@@ -20,6 +20,7 @@ import {
   calculateMinimumSellingPrice,
   type ContributionCalculationResult,
 } from "@/modules/finance/contribution-engine";
+import { CONFIRMATION_SERVICE_FEE_NUM } from "@/modules/confirmation/constants";
 import { GOVERNORATES } from "@/modules/orders/schemas";
 import { submitOrder, type OrderActionState } from "../actions";
 
@@ -68,6 +69,9 @@ export function OrderForm({
 
   const [productId, setProductId] = useState(products[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
+  const [confirmationMethod, setConfirmationMethod] = useState<"PARTNER" | "PLATFORM_SERVICE">(
+    "PARTNER",
+  );
   const [confirmed, setConfirmed] = useState(false);
   const [sellingPriceInput, setSellingPriceInput] = useState<string>(
     () => (products[0]?.sellingPrice != null ? String(products[0].sellingPrice) : "")
@@ -328,11 +332,35 @@ export function OrderForm({
                 {calculation.isEligible ? (
                   <>
                     <Row
-                      label={t("orders.partnerEarning")}
+                      label={
+                        confirmationMethod === "PLATFORM_SERVICE"
+                          ? "Commission brute estimée"
+                          : t("orders.partnerEarning")
+                      }
                       value={formatMoney(calculation.partnerEarning)}
-                      bold
-                      highlight
+                      bold={confirmationMethod === "PARTNER"}
+                      highlight={confirmationMethod === "PARTNER"}
                     />
+                    {confirmationMethod === "PLATFORM_SERVICE" && (
+                      <>
+                        <Row
+                          label="Frais service confirmation (si confirmée)"
+                          value={`− ${formatMoney(CONFIRMATION_SERVICE_FEE_NUM)}`}
+                        />
+                        <Row
+                          label="Commission nette estimée"
+                          value={formatMoney(
+                            Math.max(
+                              0,
+                              calculation.partnerEarning.toNumber() -
+                                CONFIRMATION_SERVICE_FEE_NUM,
+                            ),
+                          )}
+                          bold
+                          highlight
+                        />
+                      </>
+                    )}
                     <Row
                       label={t("orders.platformShare")}
                       value={formatMoney(calculation.platformShare)}
@@ -367,41 +395,147 @@ export function OrderForm({
             )}
 
             <div className="my-3 border-t" />
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
-              <Checkbox
-                checked={confirmed}
-                onCheckedChange={(v) => setConfirmed(v === true)}
-                className="mt-0.5"
-                aria-label={t("orders.confirmationCheckbox")}
-              />
-              <span className="text-xs leading-relaxed">
-                <strong>{t("orders.confirmationCheckbox")}</strong>
-              </span>
-            </label>
-            <input type="hidden" name="confirmed" value={confirmed ? "on" : ""} />
-            <input
-              type="hidden"
-              name="previewSnapshot"
-              value={calculation ? JSON.stringify(calculation.snapshot) : ""}
-            />
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={
-                pending ||
-                !confirmed ||
-                !calculation ||
-                !calculation.isEligible ||
-                isBelowMin ||
-                !hasValidPrice
-              }
-            >
-              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("orders.confirmSubmitButton")}
-            </Button>
-            <p className="text-center text-[11px] text-muted-foreground">
-              {t("orders.initialStatusNotice")}
-            </p>
+
+            {/* Mutually Exclusive Confirmation Method Selection */}
+            {(() => {
+              const serviceEligible =
+                !!calculation &&
+                calculation.isEligible &&
+                calculation.partnerEarning.toNumber() >= CONFIRMATION_SERVICE_FEE_NUM;
+              const effectiveMethod =
+                confirmationMethod === "PLATFORM_SERVICE" && !serviceEligible
+                  ? "PARTNER"
+                  : confirmationMethod;
+              const canSubmit =
+                !pending &&
+                !!calculation &&
+                calculation.isEligible &&
+                !isBelowMin &&
+                hasValidPrice &&
+                (effectiveMethod === "PLATFORM_SERVICE" || confirmed);
+
+              return (
+                <>
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Méthode de confirmation *
+                    </p>
+
+                    {/* Option A: Partner Confirmation */}
+                    <label
+                      className={cn(
+                        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
+                        effectiveMethod === "PARTNER"
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:bg-muted/40",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="confirmationMethodChoice"
+                        value="PARTNER"
+                        checked={effectiveMethod === "PARTNER"}
+                        onChange={() => setConfirmationMethod("PARTNER")}
+                        className="mt-1 h-4 w-4 accent-primary"
+                      />
+                      <div className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            Confirmation par le partenaire
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            0.000 DT
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground leading-relaxed">
+                          Le partenaire contacte lui-même le client et confirme la commande.
+                        </p>
+                      </div>
+                    </label>
+
+                    {/* Option B: Ecom Partner Confirmation Service */}
+                    <label
+                      className={cn(
+                        "flex items-start gap-3 rounded-lg border p-3 transition-colors",
+                        !serviceEligible
+                          ? "cursor-not-allowed opacity-60 bg-muted/30"
+                          : effectiveMethod === "PLATFORM_SERVICE"
+                            ? "cursor-pointer border-primary bg-primary/5"
+                            : "cursor-pointer border-border hover:bg-muted/40",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="confirmationMethodChoice"
+                        value="PLATFORM_SERVICE"
+                        disabled={!serviceEligible}
+                        checked={effectiveMethod === "PLATFORM_SERVICE"}
+                        onChange={() => setConfirmationMethod("PLATFORM_SERVICE")}
+                        className="mt-1 h-4 w-4 accent-primary"
+                      />
+                      <div className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            Confirmation par notre service
+                          </span>
+                          <Badge variant="secondary" className="text-[10px] font-semibold">
+                            1.200 DT
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground leading-relaxed">
+                          Notre équipe contacte le client et s&apos;occupe de la confirmation.
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Frais de 1.200 DT déduits de votre commission uniquement si la commande est confirmée par notre service.
+                        </p>
+                        {!serviceEligible && calculation && calculation.isEligible && (
+                          <p className="font-medium text-destructive">
+                            Commission brute insuffisante (&lt; 1.200 DT) pour utiliser ce service.
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  </div>
+
+                  {effectiveMethod === "PARTNER" && (
+                    <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
+                      <Checkbox
+                        checked={confirmed}
+                        onCheckedChange={(v) => setConfirmed(v === true)}
+                        className="mt-0.5"
+                        aria-label={t("orders.confirmationCheckbox")}
+                      />
+                      <span className="text-xs leading-relaxed">
+                        <strong>{t("orders.confirmationCheckbox")}</strong>
+                      </span>
+                    </label>
+                  )}
+
+                  <input type="hidden" name="confirmationMethod" value={effectiveMethod} />
+                  <input
+                    type="hidden"
+                    name="confirmed"
+                    value={effectiveMethod === "PARTNER" && confirmed ? "on" : ""}
+                  />
+                  <input
+                    type="hidden"
+                    name="previewSnapshot"
+                    value={calculation ? JSON.stringify(calculation.snapshot) : ""}
+                  />
+                  <Button type="submit" className="w-full" disabled={!canSubmit}>
+                    {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {effectiveMethod === "PLATFORM_SERVICE"
+                      ? "Envoyer au service de confirmation"
+                      : t("orders.confirmSubmitButton")}
+                  </Button>
+                  <p className="text-center text-[11px] text-muted-foreground">
+                    {effectiveMethod === "PLATFORM_SERVICE"
+                      ? "Statut initial : En attente de confirmation (transmise en logistique après confirmation)."
+                      : t("orders.initialStatusNotice")}
+                  </p>
+                </>
+              );
+            })()}
           </CardContent>
         </Card>
       </div>

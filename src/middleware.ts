@@ -3,6 +3,7 @@ import NextAuth from "next-auth";
 import { authConfig } from "@/lib/auth-config";
 import {
   ADMIN_PREFIXES,
+  CONFIRMATION_PREFIXES,
   PARTNER_PREFIXES,
   ROLE_HOME,
   matchPrefix,
@@ -63,12 +64,22 @@ export default auth((req) => {
     if (pathname === "/login" || pathname === "/register") return redirectTo(home);
 
     // Admin-only areas.
-    if (matchPrefix(pathname, ADMIN_PREFIXES) && user.role === "PARTNER") {
-      return redirectTo(ROLE_HOME.PARTNER);
+    if (matchPrefix(pathname, ADMIN_PREFIXES) && user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") {
+      return redirectTo(home);
     }
 
     // Partner-only areas.
     if (matchPrefix(pathname, PARTNER_PREFIXES) && user.role !== "PARTNER") {
+      return redirectTo(home);
+    }
+
+    // Confirmation Agent-only areas (Admin/SuperAdmin have /confirmation-service).
+    if (matchPrefix(pathname, CONFIRMATION_PREFIXES) && user.role !== "CONFIRMATION_AGENT") {
+      return redirectTo(home);
+    }
+
+    // Chat is restricted to Admin/SuperAdmin and active Partners (never Confirmation Agents).
+    if (matchPrefix(pathname, ["/chat"]) && user.role === "CONFIRMATION_AGENT") {
       return redirectTo(home);
     }
 

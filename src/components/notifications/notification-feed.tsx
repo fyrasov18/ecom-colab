@@ -124,6 +124,7 @@ export function NotificationFeed({
   const typeMap: Record<NotificationType, keyof typeof dict.notifications.types> = {
     ANNOUNCEMENT: "announcement",
     ORDER_STATUS: "orderStatus",
+    CONFIRMATION: "orderStatus",
     PARTNER: "referral",
     EARNING: "earning",
     SETTLEMENT: "settlement",

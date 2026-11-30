@@ -38,6 +38,13 @@ model User {
   chatSuspension       ChatSuspension?        @relation("ChatSuspendedUser")
   chatReportsFiled     ChatReport[]           @relation("ChatReportReporter")
   chatReportsAgainst   ChatReport[]           @relation("ChatReportReported")
+  confirmationOrders   Order[]                @relation("OrderConfirmationAgent")
+  confirmedOrders      Order[]                @relation("OrderConfirmedBy")
+  confirmationCalls    ConfirmationCallAttempt[] @relation("ConfirmationCallAgent")
+  confirmationLedger   ConfirmationAgentLedger[] @relation("ConfirmationLedgerAgent")
+  confirmationLedgerCreated ConfirmationAgentLedger[] @relation("ConfirmationLedgerCreator")
+  confirmationPayouts  ConfirmationAgentPayout[] @relation("ConfirmationPayoutAgent")
+  confirmationPayoutsPaid ConfirmationAgentPayout[] @relation("ConfirmationPayoutPaidBy")
 
   @@index([role, status])
 }
@@ -282,12 +289,29 @@ model Order {
   finalSnapshot          Json?
   partnerSharePercentage Decimal?               @db.Decimal(5, 2)
   performanceLevelName   String?
+  confirmationMethod     ConfirmationMethod     @default(PARTNER)
+  confirmationStatus     ConfirmationStatus     @default(CONFIRMED)
+  confirmationAgentId    String?
+  confirmationAssignedAt DateTime?
+  confirmedByUserId      String?
+  confirmationCompletedAt DateTime?
+  confirmationFee        Decimal                @default(0) @db.Decimal(12, 3)
+  confirmationAgentEarning Decimal              @default(0) @db.Decimal(12, 3)
+  confirmationPlatformRevenue Decimal           @default(0) @db.Decimal(12, 3)
+  grossPartnerEarning    Decimal?               @db.Decimal(12, 3)
+  netPartnerEarning      Decimal?               @db.Decimal(12, 3)
+  callbackScheduledAt    DateTime?
+  confirmationNotes      String?
   transactions           FinancialTransaction[]
   createdBy              User                   @relation(fields: [createdById], references: [id])
+  confirmationAgent      User?                  @relation("OrderConfirmationAgent", fields: [confirmationAgentId], references: [id], onDelete: SetNull)
+  confirmedBy            User?                  @relation("OrderConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
   customer               Customer               @relation(fields: [customerId], references: [id])
   partner                Partner                @relation(fields: [partnerId], references: [id])
   items                  OrderItem[]
   statusHistory          OrderStatusHistory[]
+  callAttempts           ConfirmationCallAttempt[]
+  confirmationLedgerEntries ConfirmationAgentLedger[]
   returnRecord           Return?
   shipment               Shipment?
 
@@ -296,6 +320,8 @@ model Order {
   @@index([customerId])
   @@index([deliveredAt])
   @@index([settlementDueAt])
+  @@index([confirmationMethod, confirmationStatus, createdAt])
+  @@index([confirmationAgentId, confirmationStatus])
 }
 
 model OrderItem {
@@ -551,6 +577,7 @@ enum Role {
   SUPER_ADMIN
   ADMIN
   PARTNER
+  CONFIRMATION_AGENT
 }
 
 enum UserStatus {
@@ -634,6 +661,7 @@ enum CommissionSource {
 }
 
 enum OrderStatus {
+  PENDING_CONFIRMATION
   CONFIRMED
   VALIDATED
   ON_HOLD
@@ -656,6 +684,7 @@ enum EarningStatus {
 
 enum FinancialTransactionType {
   PARTNER_EARNING
+  CONFIRMATION_FEE
   RETURN_COST
   WITHDRAWAL
   ADJUSTMENT
@@ -682,6 +711,7 @@ enum ReturnKind {
 enum NotificationType {
   ANNOUNCEMENT
   ORDER_STATUS
+  CONFIRMATION
   PARTNER
   EARNING
   SETTLEMENT
@@ -1059,4 +1089,90 @@ model ChatReport {
 
   @@index([status, createdAt])
   @@index([conversationId])
+}
+
+enum ConfirmationMethod {
+  PARTNER
+  PLATFORM_SERVICE
+}
+
+enum ConfirmationStatus {
+  PENDING_CONFIRMATION
+  IN_PROGRESS
+  CALLBACK_REQUESTED
+  CONFIRMED
+  REFUSED
+  UNREACHABLE
+  CANCELLED
+}
+
+enum CallAttemptOutcome {
+  NO_ANSWER
+  BUSY
+  WRONG_NUMBER
+  CALLBACK_REQUESTED
+  CONFIRMED
+  REFUSED
+  UNREACHABLE
+}
+
+enum ConfirmationLedgerType {
+  CONFIRMATION_EARNING
+  ADJUSTMENT
+}
+
+model ConfirmationCallAttempt {
+  id         String             @id @default(cuid())
+  orderId    String
+  agentId    String
+  outcome    CallAttemptOutcome
+  notes      String?            @db.Text
+  callbackAt DateTime?
+  createdAt  DateTime           @default(now())
+
+  order      Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  agent      User               @relation("ConfirmationCallAgent", fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@index([agentId, createdAt])
+}
+
+model ConfirmationAgentLedger {
+  id              String                 @id @default(cuid())
+  agentId         String
+  orderId         String?
+  partnerId       String?
+  type            ConfirmationLedgerType
+  amount          Decimal                @db.Decimal(12, 3)
+  serviceFee      Decimal                @default(0) @db.Decimal(12, 3)
+  platformRevenue Decimal                @default(0) @db.Decimal(12, 3)
+  description     String?
+  idempotencyKey  String                 @unique
+  createdById     String?
+  createdAt       DateTime               @default(now())
+
+  agent           User                   @relation("ConfirmationLedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  order           Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdBy       User?                  @relation("ConfirmationLedgerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([agentId, createdAt])
+  @@index([orderId])
+}
+
+model ConfirmationAgentPayout {
+  id             String   @id @default(cuid())
+  agentId        String
+  amount         Decimal  @db.Decimal(12, 3)
+  paymentMethod  String
+  reference      String?
+  notes          String?
+  paidById       String
+  paidAt         DateTime @default(now())
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+
+  agent          User     @relation("ConfirmationPayoutAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  paidBy         User     @relation("ConfirmationPayoutPaidBy", fields: [paidById], references: [id], onDelete: Restrict)
+
+  @@index([agentId, paidAt])
 }

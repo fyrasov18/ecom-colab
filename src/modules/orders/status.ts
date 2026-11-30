@@ -143,6 +143,9 @@ export async function changeOrderStatus(opts: {
         partnerId: order.partnerId,
         partnerEarning: order.partnerEarning,
         settlementDueAt,
+        confirmationMethod: order.confirmationMethod,
+        confirmationFee: order.confirmationFee,
+        grossPartnerEarning: order.grossPartnerEarning,
       });
       financeNote = {
         earning: earning?.amount.toFixed(3) ?? "0.000",

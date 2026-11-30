@@ -23,8 +23,13 @@ export async function submitOrder(
   const user = await requireSession(["PARTNER"]);
   if (!user.partnerId) return { ok: false, error: "Compte partenaire introuvable." };
 
+  const confirmationMethod =
+    str(formData.get("confirmationMethod")) === "PLATFORM_SERVICE"
+      ? "PLATFORM_SERVICE"
+      : "PARTNER";
+
   const isConfirmed = formData.get("confirmed") === "on";
-  if (!isConfirmed) {
+  if (confirmationMethod === "PARTNER" && !isConfirmed) {
     return {
       ok: false,
       error: "Vous devez confirmer que le client a accepté la commande et les conditions de livraison.",
@@ -43,16 +48,22 @@ export async function submitOrder(
         city: str(formData.get("city")),
         address: str(formData.get("address")),
         notes: str(formData.get("notes")),
-        confirmed: "on",
+        confirmationMethod,
+        confirmed: confirmationMethod === "PARTNER" ? "on" : undefined,
         previewSnapshot: str(formData.get("previewSnapshot")) || undefined,
       } as never,
       { partnerId: user.partnerId, actorId: user.id },
     );
     revalidatePath("/mes-commandes");
     revalidatePath("/dashboard");
+    revalidatePath("/confirmation");
+    revalidatePath("/confirmation-service");
     return {
       ok: true,
-      message: `Commande #${order.orderNumber} enregistrée (statut : Confirmée).`,
+      message:
+        confirmationMethod === "PLATFORM_SERVICE"
+          ? `Commande #${order.orderNumber} envoyée au service de confirmation.`
+          : `Commande #${order.orderNumber} enregistrée (statut : Confirmée).`,
       orderId: order.id,
     };
   } catch (e) {

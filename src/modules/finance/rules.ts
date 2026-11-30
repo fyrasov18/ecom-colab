@@ -81,6 +81,7 @@ export function deriveWalletBalances(
     else pending = pending.plus(amount);
 
     if (row.type === "PARTNER_EARNING") totalEarned = totalEarned.plus(amount);
+    else if (row.type === "CONFIRMATION_FEE") totalEarned = totalEarned.plus(amount);
     else if (row.type === "ADJUSTMENT" && amount.greaterThan(0)) {
       totalEarned = totalEarned.plus(amount);
     } else if (row.type === "WITHDRAWAL") {
