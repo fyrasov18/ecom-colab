@@ -502,7 +502,7 @@ export type PartnerPerformanceOverviewDTO = {
  * performance level criteria thresholds.
  */
 export async function getPartnersPerformanceOverview(): Promise<PartnerPerformanceOverviewDTO[]> {
-  const [levels, partners, orderGroups, deliveredOrders] = await Promise.all([
+  const [levels, partners, orderGroups, deliveredOrders, referredPartners] = await Promise.all([
     listPerformanceLevels({ includeInactive: false }),
     prisma.partner.findMany({
       where: { status: "ACTIVE" },
@@ -520,6 +520,12 @@ export async function getPartnersPerformanceOverview(): Promise<PartnerPerforman
       where: { status: "DELIVERED" },
       select: { partnerId: true, unitSellingPrice: true, quantity: true },
     }),
+    // Registration referrals: every partner carries the inviting user. The
+    // "invited friend" criterion is counted per inviting USER id.
+    prisma.partner.findMany({
+      where: { invitedByUserId: { not: null } },
+      select: { id: true, invitedByUserId: true },
+    }),
   ]);
 
   const countsByPartner = new Map<string, Record<string, number>>();
@@ -535,6 +541,17 @@ export async function getPartnersPerformanceOverview(): Promise<PartnerPerforman
     const current = turnoverByPartner.get(ord.partnerId) ?? 0;
     const lineAmount = Number(ord.unitSellingPrice) * ord.quantity;
     turnoverByPartner.set(ord.partnerId, current + lineAmount);
+  }
+
+  // Invited friends who became "active" = referred partners with at least one
+  // DELIVERED order, keyed by the inviting user id.
+  const activeReferralsByUser = new Map<string, number>();
+  for (const referred of referredPartners) {
+    const referredCounts = countsByPartner.get(referred.id) ?? {};
+    if ((referredCounts.DELIVERED ?? 0) >= 1 && referred.invitedByUserId) {
+      const current = activeReferralsByUser.get(referred.invitedByUserId) ?? 0;
+      activeReferralsByUser.set(referred.invitedByUserId, current + 1);
+    }
   }
 
   // Ladder ascending for finding the immediate next level
@@ -560,6 +577,7 @@ export async function getPartnersPerformanceOverview(): Promise<PartnerPerforman
       confirmationRate,
       returnRate,
       turnover,
+      activeReferrals: activeReferralsByUser.get(partner.userId) ?? 0,
     };
 
     const score = calculatePerformanceScore(metrics);

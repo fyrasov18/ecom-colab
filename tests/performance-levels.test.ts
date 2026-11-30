@@ -438,13 +438,14 @@ describe("Performance Criteria & Evaluation Engine", () => {
     expect(custom.benefits).toHaveLength(2);
   });
 
-  it("correctly evaluates partner meeting all 5 thresholds", () => {
+  it("correctly evaluates partner meeting all 6 thresholds", () => {
     const criteria = {
       minDeliveredOrders: 30,
       minDeliveryRate: 75,
       minConfirmationRate: 80,
       maxReturnRate: 20,
       minTurnover: 3000,
+      minActiveReferrals: 2,
     };
 
     const metrics = {
@@ -454,16 +455,62 @@ describe("Performance Criteria & Evaluation Engine", () => {
       confirmationRate: 90,
       returnRate: 10,
       turnover: 4500,
+      activeReferrals: 3,
     };
 
     const result = evaluateLevelCriteria(metrics, criteria);
     expect(result.isEligible).toBe(true);
-    expect(result.metCount).toBe(5);
+    expect(result.metCount).toBe(6);
+    expect(result.totalCount).toBe(6);
     expect(result.checks.deliveredOrders.met).toBe(true);
     expect(result.checks.deliveryRate.met).toBe(true);
     expect(result.checks.confirmationRate.met).toBe(true);
     expect(result.checks.returnRate.met).toBe(true);
     expect(result.checks.turnover.met).toBe(true);
+    expect(result.checks.activeReferrals.met).toBe(true);
+  });
+
+  it("rejects eligibility when active invited friends are below the threshold", () => {
+    const criteria = {
+      minDeliveredOrders: 1,
+      minActiveReferrals: 2,
+    };
+
+    const metrics = {
+      totalOrders: 5,
+      deliveredOrders: 3,
+      deliveryRate: 100,
+      confirmationRate: 100,
+      returnRate: 0,
+      turnover: 500,
+      activeReferrals: 1, // Below the required 2
+    };
+
+    const result = evaluateLevelCriteria(metrics, criteria);
+    expect(result.isEligible).toBe(false);
+    expect(result.metCount).toBe(5);
+    expect(result.checks.activeReferrals.met).toBe(false);
+    expect(result.checks.activeReferrals.current).toBe(1);
+    expect(result.checks.activeReferrals.required).toBe(2);
+  });
+
+  it("treats a missing minActiveReferrals criterion as no requirement", () => {
+    const criteria = { minDeliveredOrders: 1 };
+
+    const metrics = {
+      totalOrders: 2,
+      deliveredOrders: 1,
+      deliveryRate: 100,
+      confirmationRate: 100,
+      returnRate: 0,
+      turnover: 100,
+      activeReferrals: 0,
+    };
+
+    const result = evaluateLevelCriteria(metrics, criteria);
+    expect(result.isEligible).toBe(true);
+    expect(result.checks.activeReferrals.met).toBe(true);
+    expect(result.checks.activeReferrals.required).toBe(0);
   });
 
   it("rejects eligibility if return rate exceeds maximum threshold", () => {
@@ -482,11 +529,12 @@ describe("Performance Criteria & Evaluation Engine", () => {
       confirmationRate: 85,
       returnRate: 25, // Exceeds 15%
       turnover: 2000,
+      activeReferrals: 0,
     };
 
     const result = evaluateLevelCriteria(metrics, criteria);
     expect(result.isEligible).toBe(false);
-    expect(result.metCount).toBe(4);
+    expect(result.metCount).toBe(5);
     expect(result.checks.returnRate.met).toBe(false);
   });
 
@@ -498,6 +546,7 @@ describe("Performance Criteria & Evaluation Engine", () => {
       confirmationRate: 90,
       returnRate: 5,
       turnover: 6000,
+      activeReferrals: 4,
     });
     expect(highPerf).toBeGreaterThanOrEqual(90);
     expect(highPerf).toBeLessThanOrEqual(100);
@@ -509,6 +558,7 @@ describe("Performance Criteria & Evaluation Engine", () => {
       confirmationRate: 30,
       returnRate: 60,
       turnover: 200,
+      activeReferrals: 0,
     });
     expect(lowPerf).toBeLessThan(35);
   });
@@ -603,6 +653,7 @@ describe("Dynamic Multi-Level Ladder & Scale Tests (2, 5, 10, 20 levels)", () =>
       confirmationRate: 90,
       returnRate: 10,
       turnover: 4800,
+      activeReferrals: 2,
     };
 
     const eligibleLevel = tenLevels.find(
