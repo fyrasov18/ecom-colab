@@ -115,7 +115,7 @@ export async function updatePlatformBranding(
   });
 
   try {
-    revalidateTag("platform-branding");
+    revalidateTag("platform-branding", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation is a no-op outside Next request context
@@ -160,7 +160,7 @@ export async function updateDashboardDesign(
   });
 
   try {
-    revalidateTag("dashboard-design");
+    revalidateTag("dashboard-design", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation is a no-op outside Next request context
@@ -189,7 +189,7 @@ export async function resetPlatformBranding(actorId: string, db: DbClient = pris
   });
 
   try {
-    revalidateTag("platform-branding");
+    revalidateTag("platform-branding", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation no-op
@@ -218,7 +218,7 @@ export async function resetDashboardDesign(actorId: string, db: DbClient = prism
   });
 
   try {
-    revalidateTag("dashboard-design");
+    revalidateTag("dashboard-design", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation no-op
@@ -283,7 +283,7 @@ export async function updateAuthPagesDesign(
   });
 
   try {
-    revalidateTag("auth-pages-design");
+    revalidateTag("auth-pages-design", "max");
     revalidatePath("/login");
     revalidatePath("/register");
     revalidatePath("/parametres/auth-design");
@@ -314,7 +314,7 @@ export async function resetAuthPagesDesign(actorId: string, db: DbClient = prism
   });
 
   try {
-    revalidateTag("auth-pages-design");
+    revalidateTag("auth-pages-design", "max");
     revalidatePath("/login");
     revalidatePath("/register");
     revalidatePath("/parametres/auth-design");
