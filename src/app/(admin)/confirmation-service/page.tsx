@@ -4,6 +4,7 @@ import {
   listConfirmationAgents,
 } from "@/modules/confirmation/admin-service";
 import { listConfirmationOrders } from "@/modules/confirmation/service";
+import { listConfirmationLiabilities } from "@/modules/confirmation/liability-service";
 import { AdminConfirmationClient } from "./admin-confirmation-client";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +13,11 @@ export default async function AdminConfirmationServicePage() {
   const user = await requirePermission(PERMISSIONS.VIEW_CONFIRMATION_SERVICE);
   const canManage = await hasPermission(user, PERMISSIONS.MANAGE_CONFIRMATION_SERVICE);
 
-  const [summary, agents, orders] = await Promise.all([
+  const [summary, agents, orders, liabilities] = await Promise.all([
     getConfirmationServiceSummary(),
     listConfirmationAgents(),
     listConfirmationOrders({ section: "ALL" }),
+    listConfirmationLiabilities(),
   ]);
 
   const serializedOrders = orders.map((o) => ({
@@ -33,6 +35,23 @@ export default async function AdminConfirmationServicePage() {
     callAttemptsCount: o.callAttempts.length,
   }));
 
+  const serializedLiabilities = liabilities.map((l) => ({
+    id: l.id,
+    orderId: l.orderId,
+    orderNumber: l.order.orderNumber,
+    orderStatus: l.order.status,
+    partnerName: `${l.partner.displayName} (${l.partner.code})`,
+    decision: l.decision,
+    feeStatus: l.feeStatus,
+    originalFee: l.originalFee.toFixed(3),
+    recoveredAmount: l.recoveredAmount.toFixed(3),
+    waivedAmount: l.waivedAmount.toFixed(3),
+    remainingAmount: l.remainingAmount.toFixed(3),
+    decisionReason: l.decisionReason,
+    decidedAt: l.decidedAt?.toISOString() ?? null,
+    createdAt: l.createdAt.toISOString(),
+  }));
+
   return (
     <div className="space-y-6">
       <div>
@@ -48,6 +67,7 @@ export default async function AdminConfirmationServicePage() {
         summary={summary}
         agents={agents}
         orders={serializedOrders}
+        liabilities={serializedLiabilities}
       />
     </div>
   );

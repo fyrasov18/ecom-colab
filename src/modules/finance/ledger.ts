@@ -71,10 +71,15 @@ export async function createLedgerEntry(db: Db, input: LedgerEntryInput) {
 export async function recomputeWallet(db: Db, partnerId: string) {
   const rows = await db.financialTransaction.findMany({
     where: { partnerId },
-    select: { type: true, status: true, amount: true },
+    select: { type: true, status: true, amount: true, idempotencyKey: true },
   });
   const balances = deriveWalletBalances(
-    rows.map((r) => ({ type: r.type, status: r.status, amount: r.amount })),
+    rows.map((r) => ({
+      type: r.type,
+      status: r.status,
+      amount: r.amount,
+      idempotencyKey: r.idempotencyKey,
+    })),
   );
 
   return db.wallet.upsert({
@@ -153,6 +158,20 @@ export async function createPartnerEarning(
     description: "Gain partenaire — commande livrée",
   });
 
+  // Align any pending confirmation fee for this order to the same settlement
+  // timestamp so earning (+gross) and fee (-1.200) settle atomically together.
+  if (hasSeparateConfirmationFee) {
+    await db.financialTransaction.updateMany({
+      where: {
+        orderId: order.id,
+        type: "CONFIRMATION_FEE",
+        status: "PENDING",
+        availableAt: null,
+      },
+      data: { availableAt },
+    });
+  }
+
   await db.order.update({
     where: { id: order.id },
     data: { earningStatus: entry.status === "AVAILABLE" ? "AVAILABLE" : "PENDING" },
@@ -180,13 +199,14 @@ async function settleDueEarningsInTransaction(
       ...(options.transactionId
         ? { id: options.transactionId }
         : options.forceAll
-          ? {}
+          ? { availableAt: { not: null } }
           : { availableAt: { lte: now } }),
     },
     select: {
       id: true,
       partnerId: true,
       orderId: true,
+      type: true,
     },
     orderBy: [
       { availableAt: "asc" },
@@ -242,8 +262,66 @@ async function settleDueEarningsInTransaction(
     ...new Set(due.map((row) => row.partnerId)),
   ];
 
+  // Mark delivered orders' ConfirmationLiability as RECOVERED when their
+  // aligned CONFIRMATION_FEE settles atomically with PARTNER_EARNING.
+  if (typeof db.confirmationLiability?.findUnique === "function") {
+    const settledFeeOrderIds = [
+      ...new Set(
+        due
+          .filter((r) => r.type === "CONFIRMATION_FEE" && r.orderId)
+          .map((r) => r.orderId as string),
+      ),
+    ];
+    for (const feeOrderId of settledFeeOrderIds) {
+      const liab = await db.confirmationLiability.findUnique({
+        where: { orderId: feeOrderId },
+      });
+      if (liab && liab.feeStatus === "PENDING") {
+        await db.confirmationLiability.update({
+          where: { id: liab.id },
+          data: {
+            recoveredAmount: liab.originalFee,
+            remainingAmount: new Prisma.Decimal("0.000"),
+            feeStatus: "RECOVERED",
+          },
+        });
+        const recKey = `recovery:delivered:${feeOrderId}`;
+        const existingRec = await db.confirmationLiabilityRecovery.findUnique({
+          where: { idempotencyKey: recKey },
+        });
+        if (!existingRec) {
+          await db.confirmationLiabilityRecovery.create({
+            data: {
+              liabilityId: liab.id,
+              sourceOrderId: feeOrderId,
+              amount: liab.originalFee,
+              idempotencyKey: recKey,
+            },
+          });
+        }
+      }
+    }
+  }
+
   for (const partnerId of partners) {
     await recomputeWallet(db, partnerId);
+
+    // Recover any DUE / PARTIALLY_RECOVERED confirmation fee liabilities
+    // from newly settled PARTNER_EARNINGs without ever making availableBalance < 0.
+    if (typeof db.confirmationLiability?.findMany === "function") {
+      const partnerEarningRow = due.find(
+        (r) => r.partnerId === partnerId && r.type === "PARTNER_EARNING",
+      );
+      if (partnerEarningRow) {
+        const { recoverPartnerLiabilities } = await import(
+          "@/modules/confirmation/liability-service"
+        );
+        await recoverPartnerLiabilities(db, partnerId, {
+          sourceOrderId: partnerEarningRow.orderId,
+          earningTransactionId: partnerEarningRow.id,
+        });
+      }
+    }
   }
 
   const releasedByPartner = new Map<string, number>();

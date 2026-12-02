@@ -65,6 +65,42 @@ describe("Confirmation Service — Financial Model & Invariants", () => {
     expect(balances.pendingBalance.toFixed(3)).toBe("0.000");
   });
 
+  it("excludes confirmation-recovery-debit/offset ADJUSTMENTs from totalEarned while preserving ordinary adjustments and waivers", () => {
+    // 2 refused orders (-2.400) + 1 earning (2.250) + recovery (-2.250 AVAILABLE, +2.250 PENDING) + waiver of o2 (+0.150 PENDING, +1.050 AVAILABLE)
+    const afterPartial = deriveWalletBalances([
+      { type: "CONFIRMATION_FEE", status: "PENDING", amount: "-1.200", idempotencyKey: "confirmation-fee:order:o1" },
+      { type: "CONFIRMATION_FEE", status: "PENDING", amount: "-1.200", idempotencyKey: "confirmation-fee:order:o2" },
+      { type: "PARTNER_EARNING", status: "AVAILABLE", amount: "2.250", idempotencyKey: "earning:order:o3" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "-1.200", idempotencyKey: "confirmation-recovery-debit:l1:1" },
+      { type: "ADJUSTMENT", status: "PENDING", amount: "1.200", idempotencyKey: "confirmation-recovery-offset:l1:1" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "-1.050", idempotencyKey: "confirmation-recovery-debit:l2:1" },
+      { type: "ADJUSTMENT", status: "PENDING", amount: "1.050", idempotencyKey: "confirmation-recovery-offset:l2:1" },
+    ]);
+    expect(afterPartial.availableBalance.toFixed(3)).toBe("0.000");
+    expect(afterPartial.pendingBalance.toFixed(3)).toBe("-0.150");
+    // True net earned = 2.250 - 2.400 = -0.150 (NOT inflated by +2.250 recovery offsets)
+    expect(afterPartial.totalEarned.toFixed(3)).toBe("-0.150");
+
+    // Waive o2 (+0.150 PENDING, +1.050 AVAILABLE) + ordinary positive (+5.000) & negative (-2.000) adjustments
+    const afterWaiverAndAdj = deriveWalletBalances([
+      { type: "CONFIRMATION_FEE", status: "PENDING", amount: "-1.200", idempotencyKey: "confirmation-fee:order:o1" },
+      { type: "CONFIRMATION_FEE", status: "PENDING", amount: "-1.200", idempotencyKey: "confirmation-fee:order:o2" },
+      { type: "PARTNER_EARNING", status: "AVAILABLE", amount: "2.250", idempotencyKey: "earning:order:o3" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "-1.200", idempotencyKey: "confirmation-recovery-debit:l1:1" },
+      { type: "ADJUSTMENT", status: "PENDING", amount: "1.200", idempotencyKey: "confirmation-recovery-offset:l1:1" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "-1.050", idempotencyKey: "confirmation-recovery-debit:l2:1" },
+      { type: "ADJUSTMENT", status: "PENDING", amount: "1.050", idempotencyKey: "confirmation-recovery-offset:l2:1" },
+      { type: "ADJUSTMENT", status: "PENDING", amount: "0.150", idempotencyKey: "confirmation-waiver-pending:order:o2" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "1.050", idempotencyKey: "confirmation-waiver-refund:order:o2" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "5.000", idempotencyKey: "manual-bonus-1" },
+      { type: "ADJUSTMENT", status: "AVAILABLE", amount: "-2.000", idempotencyKey: "manual-penalty-1" },
+    ]);
+    expect(afterWaiverAndAdj.availableBalance.toFixed(3)).toBe("4.050");
+    expect(afterWaiverAndAdj.pendingBalance.toFixed(3)).toBe("0.000");
+    // 2.250 (earning) - 1.200 (o1 fee) + 0.000 (o2 waived) + 5.000 (bonus) = 6.050
+    expect(afterWaiverAndAdj.totalEarned.toFixed(3)).toBe("6.050");
+  });
+
   it("constants match mandatory 1.200 = 1.000 + 0.200 breakdown", () => {
     expect(CONFIRMATION_SERVICE_FEE.toFixed(3)).toBe("1.200");
     expect(CONFIRMATION_AGENT_EARNING.toFixed(3)).toBe("1.000");

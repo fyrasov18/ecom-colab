@@ -5,6 +5,7 @@ import {
   applyReturnCostRule,
   createPartnerEarning,
 } from "@/modules/finance/ledger";
+import { recoverPartnerLiabilities } from "@/modules/confirmation/liability-service";
 import { getSettlementPeriodHours } from "@/modules/settings/service";
 import { notifyPartnerAccount } from "@/modules/notifications/service";
 import {
@@ -159,6 +160,33 @@ export async function changeOrderStatus(opts: {
         partnerId: order.partnerId,
         deliveryCost: order.deliveryCost,
       });
+      // Handle ConfirmationLiability for confirmed PLATFORM_SERVICE orders:
+      // - REFUSED -> CUSTOMER_REFUSAL (Partner liable by default, DUE)
+      // - RETURNED -> UNDETERMINED (PENDING_REVIEW for Admin)
+      const liability = await tx.confirmationLiability.findUnique({
+        where: { orderId },
+      });
+      if (liability && (liability.feeStatus === "PENDING" || liability.feeStatus === "PENDING_REVIEW")) {
+        if (to === "REFUSED") {
+          await tx.confirmationLiability.update({
+            where: { id: liability.id },
+            data: {
+              decision: "CUSTOMER_REFUSAL",
+              feeStatus: "DUE",
+              decisionReason: "Refus client après confirmation (responsabilité partenaire par défaut).",
+            },
+          });
+          await recoverPartnerLiabilities(tx, order.partnerId);
+        } else {
+          await tx.confirmationLiability.update({
+            where: { id: liability.id },
+            data: {
+              decision: "UNDETERMINED",
+              feeStatus: "PENDING_REVIEW",
+            },
+          });
+        }
+      }
       financeNote = {
         rule: cost.rule,
         charged: cost.charged.toFixed(3),
@@ -179,6 +207,21 @@ export async function changeOrderStatus(opts: {
             cost.rule,
           ),
           link: "/portefeuille",
+        });
+      }
+    }
+
+    if (to === "CANCELLED") {
+      const liability = await tx.confirmationLiability.findUnique({
+        where: { orderId },
+      });
+      if (liability && liability.feeStatus === "PENDING") {
+        await tx.confirmationLiability.update({
+          where: { id: liability.id },
+          data: {
+            decision: "UNDETERMINED",
+            feeStatus: "PENDING_REVIEW",
+          },
         });
       }
     }

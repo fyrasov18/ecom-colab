@@ -437,13 +437,14 @@ export async function confirmServiceOrder(
         },
       });
 
-      // 1. Partner debit of 1.200 DT (idempotent via idempotencyKey)
+      // 1. Partner debit of 1.200 DT (PENDING until order delivery/settlement so availableBalance never goes negative mid-flight)
       await createLedgerEntry(tx, {
         partnerId: order.partnerId,
         orderId: order.id,
         type: "CONFIRMATION_FEE",
         amount: CONFIRMATION_SERVICE_FEE.negated(),
-        status: "AVAILABLE",
+        status: "PENDING",
+        availableAt: null,
         idempotencyKey: `confirmation-fee:order:${order.id}`,
         description: `Frais service confirmation — commande #${order.orderNumber}`,
         createdById: actor.id,
@@ -471,6 +472,32 @@ export async function confirmServiceOrder(
               description: `Confirmation commande #${order.orderNumber}`,
               idempotencyKey: agentLedgerKey,
               createdById: actor.id,
+            },
+          });
+        } catch (err) {
+          if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) {
+            throw err;
+          }
+        }
+      }
+
+      // 3. Create ConfirmationLiability record (1.200 DT, PENDING until delivery/outcome)
+      const existingLiability = await tx.confirmationLiability.findUnique({
+        where: { orderId: order.id },
+      });
+      if (!existingLiability) {
+        try {
+          await tx.confirmationLiability.create({
+            data: {
+              orderId: order.id,
+              partnerId: order.partnerId,
+              agentId: earningAgentId,
+              decision: "UNDETERMINED",
+              feeStatus: "PENDING",
+              originalFee: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
+              recoveredAmount: new Prisma.Decimal("0.000"),
+              waivedAmount: new Prisma.Decimal("0.000"),
+              remainingAmount: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
             },
           });
         } catch (err) {

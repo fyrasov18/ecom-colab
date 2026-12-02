@@ -10,6 +10,7 @@ import {
   reassignConfirmationOrder,
   toggleConfirmationAgentStatus,
 } from "@/modules/confirmation/admin-service";
+import { updateConfirmationLiabilityDecision } from "@/modules/confirmation/liability-service";
 
 export type AdminConfirmationResult = {
   ok: boolean;
@@ -31,6 +32,8 @@ function revalidateAll() {
   revalidatePath("/confirmation-service");
   revalidatePath("/confirmation");
   revalidatePath("/confirmation/gains");
+  revalidatePath("/portefeuille");
+  revalidatePath("/mes-commandes");
 }
 
 export async function createAgentAction(input: {
@@ -112,5 +115,26 @@ export async function recordAdjustmentAction(input: {
     return { ok: true, message: "Ajustement enregistré." };
   } catch (e) {
     return handleErr(e, "Impossible d'enregistrer l'ajustement.");
+  }
+}
+
+export async function updateLiabilityDecisionAction(input: {
+  orderId: string;
+  decision:
+    | "PARTNER_FAULT"
+    | "CUSTOMER_REFUSAL"
+    | "AGENT_ERROR"
+    | "LOGISTICS_FAILURE"
+    | "PLATFORM_ERROR"
+    | "UNDETERMINED";
+  reason: string;
+}): Promise<AdminConfirmationResult> {
+  const user = await requirePermission(PERMISSIONS.MANAGE_CONFIRMATION_SERVICE);
+  try {
+    await updateConfirmationLiabilityDecision(user.id, input);
+    revalidateAll();
+    return { ok: true, message: "Décision de responsabilité mise à jour." };
+  } catch (e) {
+    return handleErr(e, "Impossible de mettre à jour la responsabilité.");
   }
 }

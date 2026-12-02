@@ -9,6 +9,10 @@ import {
 import { listPendingEarnings, listWithdrawals } from "@/modules/finance/queries";
 import { getWithdrawableSummary } from "@/modules/finance/withdrawals";
 import {
+  FEE_STATUS_LABELS,
+  getPartnerConfirmationFeeSummary,
+} from "@/modules/confirmation/liability-service";
+import {
   LEDGER_STATUS_LABELS,
   LEDGER_STATUS_VARIANTS,
   LEDGER_TYPE_LABELS,
@@ -81,11 +85,12 @@ export default async function PortefeuillePage({
     minute: "2-digit",
   });
 
-  const [summary, pending, withdrawals, ledger] = await Promise.all([
+  const [summary, pending, withdrawals, ledger, feeSummary] = await Promise.all([
     getWithdrawableSummary(partnerId),
     listPendingEarnings(partnerId),
     listWithdrawals({ partnerId, pageSize: 5 }),
     listLedgerTransactions({ partnerId, page }),
+    getPartnerConfirmationFeeSummary(partnerId),
   ]);
 
   const wallet = summary.wallet;
@@ -130,6 +135,78 @@ export default async function PortefeuillePage({
         minAmount={formatPrice(summary.minAmount)}
         hasActiveRequest={summary.hasActiveRequest}
       />
+
+      {/* ── Frais Service de Confirmation ── */}
+      {feeSummary.liabilities.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">
+              {locale === "ar"
+                ? "رسوم خدمة التأكيد"
+                : locale === "en"
+                  ? "Confirmation Service Fees"
+                  : "Frais du Service de Confirmation"}
+            </h2>
+            <div className="rounded-lg border bg-card px-3 py-1.5 text-sm">
+              <span className="text-muted-foreground">
+                {locale === "ar"
+                  ? "الرصيد المستحق المتبقي: "
+                  : locale === "en"
+                    ? "Outstanding balance: "
+                    : "Solde dû restant : "}
+              </span>
+              <span className="font-semibold tabular-nums">
+                {feeSummary.outstandingTotal.toFixed(3)} {currencySymbol}
+              </span>
+            </div>
+          </div>
+          <div className="rounded-xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{o.orderNumber}</TableHead>
+                  <TableHead>{c.status}</TableHead>
+                  <TableHead className="text-right">
+                    {locale === "ar" ? "المبلغ" : locale === "en" ? "Fee" : "Frais"}
+                  </TableHead>
+                  <TableHead className="text-right">
+                    {locale === "ar" ? "المسترد" : locale === "en" ? "Recovered" : "Récupéré"}
+                  </TableHead>
+                  <TableHead className="text-right">
+                    {locale === "ar" ? "المتبقي" : locale === "en" ? "Remaining" : "Restant"}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {feeSummary.liabilities.slice(0, 10).map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell className="font-medium">
+                      <Link href={`/mes-commandes/${l.orderId}`} className="hover:underline">
+                        #{l.order.orderNumber}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{FEE_STATUS_LABELS[l.feeStatus]}</Badge>
+                      {l.feeStatus === "WAIVED" && l.decisionReason && (
+                        <div className="mt-1 text-xs text-emerald-700">{l.decisionReason}</div>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {l.originalFee.toFixed(3)} {currencySymbol}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {l.recoveredAmount.toFixed(3)} {currencySymbol}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {l.remainingAmount.toFixed(3)} {currencySymbol}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
 
       {/* ── Gains en attente ── */}
       <section className="space-y-3">

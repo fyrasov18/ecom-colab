@@ -66,9 +66,22 @@ export function evaluateReturnCostRule(opts: {
 /**
  * Wallet balances derived from the ledger — the ONE source of truth.
  * The Wallet table is only a cache; these values always win.
+ *
+ * `totalEarned` business definition:
+ * - Includes gross `PARTNER_EARNING` (+) and `CONFIRMATION_FEE` (-).
+ * - Includes `ADJUSTMENT` (+) for waivers/refunds and admin credits.
+ * - Excludes internal confirmation-liability recovery reclassifications
+ *   (`confirmation-recovery-debit:*` / `confirmation-recovery-offset:*`),
+ *   which move an already-booked fee from PENDING to AVAILABLE without
+ *   creating new income.
  */
 export function deriveWalletBalances(
-  rows: { type: string; status: string; amount: Decimal | string | number }[],
+  rows: {
+    type: string;
+    status: string;
+    amount: Decimal | string | number;
+    idempotencyKey?: string | null;
+  }[],
 ) {
   let available = d(0);
   let pending = d(0);
@@ -80,9 +93,13 @@ export function deriveWalletBalances(
     if (row.status === "AVAILABLE") available = available.plus(amount);
     else pending = pending.plus(amount);
 
+    const isRecoveryReclass =
+      row.idempotencyKey?.startsWith("confirmation-recovery-debit:") ||
+      row.idempotencyKey?.startsWith("confirmation-recovery-offset:");
+
     if (row.type === "PARTNER_EARNING") totalEarned = totalEarned.plus(amount);
     else if (row.type === "CONFIRMATION_FEE") totalEarned = totalEarned.plus(amount);
-    else if (row.type === "ADJUSTMENT" && amount.greaterThan(0)) {
+    else if (row.type === "ADJUSTMENT" && amount.greaterThan(0) && !isRecoveryReclass) {
       totalEarned = totalEarned.plus(amount);
     } else if (row.type === "WITHDRAWAL") {
       totalWithdrawn = totalWithdrawn.plus(amount.abs());

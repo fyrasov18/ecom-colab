@@ -90,6 +90,7 @@ model Partner {
   customers              Customer[]
   transactions           FinancialTransaction[]
   orders                 Order[]
+  confirmationLiabilities ConfirmationLiability[]
   performanceLevel       PerformanceLevel?      @relation(fields: [performanceLevelId], references: [id])
   user                   User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   assignedProducts       PartnerProduct[]
@@ -313,6 +314,8 @@ model Order {
   statusHistory          OrderStatusHistory[]
   callAttempts           ConfirmationCallAttempt[]
   confirmationLedgerEntries ConfirmationAgentLedger[]
+  confirmationLiability  ConfirmationLiability?
+  confirmationFeeRecoveries ConfirmationLiabilityRecovery[] @relation("RecoveryOrder")
   returnRecord           Return?
   shipment               Shipment?
 
@@ -1176,4 +1179,64 @@ model ConfirmationAgentPayout {
   paidBy         User     @relation("ConfirmationPayoutPaidBy", fields: [paidById], references: [id], onDelete: Restrict)
 
   @@index([agentId, paidAt])
+}
+
+enum ConfirmationLiabilityDecision {
+  PARTNER_FAULT
+  CUSTOMER_REFUSAL
+  AGENT_ERROR
+  LOGISTICS_FAILURE
+  PLATFORM_ERROR
+  UNDETERMINED
+}
+
+enum ConfirmationFeeStatus {
+  PENDING
+  DUE
+  PARTIALLY_RECOVERED
+  RECOVERED
+  WAIVED
+  PENDING_REVIEW
+}
+
+model ConfirmationLiability {
+  id                  String                        @id @default(cuid())
+  orderId             String                        @unique
+  partnerId           String
+  agentId             String?
+  decision            ConfirmationLiabilityDecision @default(UNDETERMINED)
+  feeStatus           ConfirmationFeeStatus         @default(PENDING)
+  originalFee         Decimal                       @default(1.200) @db.Decimal(12, 3)
+  recoveredAmount     Decimal                       @default(0) @db.Decimal(12, 3)
+  waivedAmount        Decimal                       @default(0) @db.Decimal(12, 3)
+  remainingAmount     Decimal                       @default(1.200) @db.Decimal(12, 3)
+  decisionReason      String?                       @db.Text
+  decidedById         String?
+  decidedAt           DateTime?
+  waiverTransactionId String?
+  createdAt           DateTime                      @default(now())
+  updatedAt           DateTime                      @updatedAt
+
+  order      Order                           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  partner    Partner                         @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  recoveries ConfirmationLiabilityRecovery[]
+
+  @@index([partnerId, feeStatus, createdAt])
+  @@index([decision, feeStatus])
+}
+
+model ConfirmationLiabilityRecovery {
+  id                   String   @id @default(cuid())
+  liabilityId          String
+  sourceOrderId        String?
+  earningTransactionId String?
+  debitTransactionId   String?
+  amount               Decimal  @db.Decimal(12, 3)
+  idempotencyKey       String   @unique
+  createdAt            DateTime @default(now())
+
+  liability   ConfirmationLiability @relation(fields: [liabilityId], references: [id], onDelete: Cascade)
+  sourceOrder Order?                @relation("RecoveryOrder", fields: [sourceOrderId], references: [id], onDelete: SetNull)
+
+  @@index([liabilityId, createdAt])
 }

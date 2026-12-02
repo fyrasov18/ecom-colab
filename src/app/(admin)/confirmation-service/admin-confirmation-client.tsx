@@ -3,7 +3,12 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { ConfirmationStatus, UserStatus } from "@prisma/client";
+import type {
+  ConfirmationFeeStatus,
+  ConfirmationLiabilityDecision,
+  ConfirmationStatus,
+  UserStatus,
+} from "@prisma/client";
 import {
   Coins,
   CreditCard,
@@ -47,7 +52,9 @@ import {
   recordAdjustmentAction,
   recordPayoutAction,
   toggleAgentStatusAction,
+  updateLiabilityDecisionAction,
 } from "./actions";
+import { Textarea } from "@/components/ui/textarea";
 
 type AgentRow = {
   id: string;
@@ -76,11 +83,47 @@ type OrderRow = {
   callAttemptsCount: number;
 };
 
+type LiabilityRow = {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  orderStatus: string;
+  partnerName: string;
+  decision: ConfirmationLiabilityDecision;
+  feeStatus: ConfirmationFeeStatus;
+  originalFee: string;
+  recoveredAmount: string;
+  waivedAmount: string;
+  remainingAmount: string;
+  decisionReason: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+};
+
+const DECISION_LABELS: Record<ConfirmationLiabilityDecision, string> = {
+  PARTNER_FAULT: "Faute partenaire",
+  CUSTOMER_REFUSAL: "Refus client",
+  AGENT_ERROR: "Erreur confirmatrice",
+  LOGISTICS_FAILURE: "Défaillance logistique",
+  PLATFORM_ERROR: "Erreur plateforme",
+  UNDETERMINED: "Indéterminée",
+};
+
+const FEE_STATUS_LABELS: Record<ConfirmationFeeStatus, string> = {
+  PENDING: "En attente",
+  DUE: "Dû",
+  PARTIALLY_RECOVERED: "Partiellement récupéré",
+  RECOVERED: "Récupéré",
+  WAIVED: "Exonéré",
+  PENDING_REVIEW: "À décider",
+};
+
 export function AdminConfirmationClient({
   canManage,
   summary,
   agents,
   orders,
+  liabilities,
 }: {
   canManage: boolean;
   summary: {
@@ -93,6 +136,7 @@ export function AdminConfirmationClient({
   };
   agents: AgentRow[];
   orders: OrderRow[];
+  liabilities: LiabilityRow[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -119,6 +163,17 @@ export function AdminConfirmationClient({
   // Reassign modal
   const [reassignOrder, setReassignOrder] = useState<OrderRow | null>(null);
   const [targetAgentId, setTargetAgentId] = useState("");
+
+  // Liability decision modal
+  const [liabilityFilter, setLiabilityFilter] = useState<string>("ALL");
+  const [selectedLiability, setSelectedLiability] = useState<LiabilityRow | null>(null);
+  const [nextDecision, setNextDecision] =
+    useState<ConfirmationLiabilityDecision>("UNDETERMINED");
+  const [decisionReason, setDecisionReason] = useState("");
+
+  const filteredLiabilities = liabilities.filter(
+    (l) => liabilityFilter === "ALL" || l.feeStatus === liabilityFilter || l.decision === liabilityFilter,
+  );
 
   const activeAgents = agents.filter((a) => a.status === "ACTIVE");
   const filteredOrders = orders.filter(
@@ -527,6 +582,172 @@ export function AdminConfirmationClient({
               }}
             >
               Appliquer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Liabilities & Fee Recovery */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle className="text-base">
+            Responsabilités &amp; Récupération des Frais (1.200 DT)
+          </CardTitle>
+          <NativeSelect
+            value={liabilityFilter}
+            onChange={(e) => setLiabilityFilter(e.target.value)}
+            className="w-full sm:w-64"
+          >
+            <option value="ALL">Toutes ({liabilities.length})</option>
+            <option value="PENDING_REVIEW">À décider (UNDETERMINED)</option>
+            <option value="DUE">Dû (à récupérer)</option>
+            <option value="PARTIALLY_RECOVERED">Partiellement récupéré</option>
+            <option value="RECOVERED">Récupéré</option>
+            <option value="WAIVED">Exonéré</option>
+          </NativeSelect>
+        </CardHeader>
+        <CardContent>
+          {filteredLiabilities.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Aucune fiche de responsabilité correspondante.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Commande</TableHead>
+                    <TableHead>Partenaire</TableHead>
+                    <TableHead>Décision</TableHead>
+                    <TableHead>Statut Frais</TableHead>
+                    <TableHead className="text-right">Récupéré</TableHead>
+                    <TableHead className="text-right">Restant</TableHead>
+                    {canManage && <TableHead className="text-right">Action</TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredLiabilities.map((l) => (
+                    <TableRow key={l.id}>
+                      <TableCell className="font-medium">
+                        #{l.orderNumber}
+                        <div className="text-xs text-muted-foreground">{l.orderStatus}</div>
+                      </TableCell>
+                      <TableCell>{l.partnerName}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{DECISION_LABELS[l.decision]}</Badge>
+                        {l.decisionReason && (
+                          <div className="mt-1 max-w-xs truncate text-xs text-muted-foreground">
+                            {l.decisionReason}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            l.feeStatus === "RECOVERED"
+                              ? "success"
+                              : l.feeStatus === "WAIVED"
+                                ? "secondary"
+                                : l.feeStatus === "DUE" || l.feeStatus === "PENDING_REVIEW"
+                                  ? "destructive"
+                                  : "outline"
+                          }
+                        >
+                          {FEE_STATUS_LABELS[l.feeStatus]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {l.recoveredAmount} DT
+                      </TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums">
+                        {l.remainingAmount} DT
+                      </TableCell>
+                      {canManage && (
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedLiability(l);
+                              setNextDecision(l.decision);
+                              setDecisionReason(l.decisionReason ?? "");
+                            }}
+                          >
+                            Décider / Exonérer
+                          </Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Liability Decision Dialog */}
+      <Dialog
+        open={!!selectedLiability}
+        onOpenChange={(o) => !o && setSelectedLiability(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Responsabilité — Commande #{selectedLiability?.orderNumber}
+            </DialogTitle>
+            <DialogDescription>
+              Assignez la responsabilité. Les décisions Erreur confirmatrice, Défaillance
+              logistique ou Erreur plateforme exonèrent automatiquement le partenaire (1.200 DT).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label>Décision</Label>
+              <NativeSelect
+                value={nextDecision}
+                onChange={(e) =>
+                  setNextDecision(e.target.value as ConfirmationLiabilityDecision)
+                }
+              >
+                <option value="CUSTOMER_REFUSAL">Refus client (Partenaire redevable)</option>
+                <option value="PARTNER_FAULT">Faute partenaire (Partenaire redevable)</option>
+                <option value="AGENT_ERROR">Erreur confirmatrice (Exonérer partenaire)</option>
+                <option value="LOGISTICS_FAILURE">Défaillance logistique (Exonérer partenaire)</option>
+                <option value="PLATFORM_ERROR">Erreur plateforme (Exonérer partenaire)</option>
+                <option value="UNDETERMINED">Indéterminée (En attente)</option>
+              </NativeSelect>
+            </div>
+            <div>
+              <Label>Explication obligatoire (audit)</Label>
+              <Textarea
+                rows={3}
+                value={decisionReason}
+                onChange={(e) => setDecisionReason(e.target.value)}
+                placeholder="Motif détaillé de la décision financière..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedLiability(null)}>
+              Annuler
+            </Button>
+            <Button
+              disabled={isPending || decisionReason.trim().length < 5}
+              onClick={() => {
+                if (!selectedLiability) return;
+                const target = selectedLiability;
+                setSelectedLiability(null);
+                run(() =>
+                  updateLiabilityDecisionAction({
+                    orderId: target.orderId,
+                    decision: nextDecision,
+                    reason: decisionReason.trim(),
+                  }),
+                );
+              }}
+            >
+              Enregistrer
             </Button>
           </DialogFooter>
         </DialogContent>

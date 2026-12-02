@@ -49,6 +49,7 @@ const { state, mockPrisma } = vi.hoisted(() => {
       amount: Prisma.Decimal;
       status: string;
       idempotencyKey: string;
+      availableAt?: Date | null;
       description: string | null;
       createdById: string | null;
     }[],
@@ -63,6 +64,19 @@ const { state, mockPrisma } = vi.hoisted(() => {
       platformRevenue: Prisma.Decimal;
       idempotencyKey: string;
     }[],
+    liabilities: [] as {
+      id: string;
+      orderId: string;
+      partnerId: string;
+      agentId: string | null;
+      decision: string;
+      feeStatus: string;
+      originalFee: Prisma.Decimal;
+      recoveredAmount: Prisma.Decimal;
+      waivedAmount: Prisma.Decimal;
+      remainingAmount: Prisma.Decimal;
+    }[],
+    liabilityRecoveries: [] as { id: string; liabilityId: string; idempotencyKey: string }[],
     wallets: new Map<string, Record<string, unknown>>(),
     callAttempts: [] as Record<string, unknown>[],
     statusHistory: [] as Record<string, unknown>[],
@@ -246,6 +260,29 @@ const { state, mockPrisma } = vi.hoisted(() => {
         state.financialTransactions.push(row);
         return row;
       }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { orderId?: string; type?: string; status?: string; availableAt?: Date | null };
+          data: { availableAt?: Date | null };
+        }) => {
+          let count = 0;
+          for (const ft of state.financialTransactions) {
+            if (
+              (!where.orderId || ft.orderId === where.orderId) &&
+              (!where.type || ft.type === where.type) &&
+              (!where.status || ft.status === where.status) &&
+              (where.availableAt === undefined || (ft.availableAt ?? null) === where.availableAt)
+            ) {
+              if (data.availableAt !== undefined) ft.availableAt = data.availableAt;
+              count += 1;
+            }
+          }
+          return { count };
+        },
+      ),
     },
     confirmationAgentLedger: {
       findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => {
@@ -260,6 +297,32 @@ const { state, mockPrisma } = vi.hoisted(() => {
         }
         const row = { ...data, id: `cal-${state.agentLedger.length + 1}` };
         state.agentLedger.push(row);
+        return row;
+      }),
+    },
+    confirmationLiability: {
+      findUnique: vi.fn(async ({ where }: { where: { orderId: string } }) => {
+        return state.liabilities.find((l) => l.orderId === where.orderId) ?? null;
+      }),
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async ({ data }: { data: (typeof state.liabilities)[number] }) => {
+        const row = { ...data, id: `liab-${state.liabilities.length + 1}` };
+        state.liabilities.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = state.liabilities.find((l) => l.id === where.id);
+        if (row) Object.assign(row, data);
+        return row;
+      }),
+    },
+    confirmationLiabilityRecovery: {
+      findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => {
+        return state.liabilityRecoveries.find((r) => r.idempotencyKey === where.idempotencyKey) ?? null;
+      }),
+      create: vi.fn(async ({ data }: { data: { liabilityId: string; idempotencyKey: string } }) => {
+        const row = { ...data, id: `rec-${state.liabilityRecoveries.length + 1}` };
+        state.liabilityRecoveries.push(row);
         return row;
       }),
     },
@@ -372,6 +435,8 @@ describe("Confirmation Service — Service & Financial Integration", () => {
     state.products.clear();
     state.financialTransactions.length = 0;
     state.agentLedger.length = 0;
+    state.liabilities.length = 0;
+    state.liabilityRecoveries.length = 0;
     state.wallets.clear();
     state.callAttempts.length = 0;
     state.statusHistory.length = 0;
@@ -432,22 +497,33 @@ describe("Confirmation Service — Service & Financial Integration", () => {
 
     await confirmServiceOrder({ orderId: "ord-1" }, { id: "agent-1", role: "CONFIRMATION_AGENT" });
 
+    // Immediately after confirmation: fee is PENDING (availableBalance stays 0.000, never -1.200)
+    expect(state.financialTransactions[0].status).toBe("PENDING");
+    expect(state.financialTransactions[0].availableAt ?? null).toBeNull();
+    const afterConfirm = deriveWalletBalances(state.financialTransactions);
+    expect(afterConfirm.availableBalance.toFixed(3)).toBe("0.000");
+
     // Retry createLedgerEntry with the same idempotencyKey -> must reuse existing row, not duplicate
     const retried = await createLedgerEntry(mockPrisma as never, {
       partnerId: "partner-1",
       orderId: "ord-1",
       type: "CONFIRMATION_FEE",
       amount: -1.2,
-      status: "AVAILABLE",
+      status: "PENDING",
       idempotencyKey: "confirmation-fee:order:ord-1",
     });
     expect(retried.id).toBe(state.financialTransactions[0].id);
     expect(state.financialTransactions).toHaveLength(1);
 
     // Simulate order delivery -> createPartnerEarning credits grossPartnerEarning (4.400)
+    // and aligns CONFIRMATION_FEE.availableAt to the same settlementDueAt
     const order = state.orders.get("ord-1")!;
     await createPartnerEarning(mockPrisma as never, order);
     expect(state.financialTransactions).toHaveLength(2);
+    expect(state.financialTransactions[0].availableAt).toEqual(order.settlementDueAt);
+    const afterDelivery = deriveWalletBalances(state.financialTransactions);
+    expect(afterDelivery.availableBalance.toFixed(3)).toBe("0.000");
+    expect(afterDelivery.pendingBalance.toFixed(3)).toBe("3.200");
 
     // Simulate settlement (PENDING -> AVAILABLE)
     for (const ft of state.financialTransactions) {
