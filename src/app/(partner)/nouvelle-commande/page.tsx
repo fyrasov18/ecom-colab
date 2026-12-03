@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requireSession } from "@/lib/rbac";
 import { getGlobalCommission, getMinOrderContribution } from "@/modules/settings/service";
+import { getConfirmationPricing } from "@/modules/confirmation/pricing";
 import { resolveContributionRate } from "@/modules/finance/contribution-engine";
 import { getPartnerById } from "@/modules/partners/queries";
 import { listOrderableAssignments } from "@/modules/products/partner-catalogue";
@@ -14,8 +15,11 @@ export default async function NewOrderPage() {
 
   const assignments = await listOrderableAssignments(partner.id);
 
-  const globalCommission = await getGlobalCommission();
-  const minContribution = await getMinOrderContribution();
+  const [globalCommission, minContribution, confirmationPricing] = await Promise.all([
+    getGlobalCommission(),
+    getMinOrderContribution(),
+    getConfirmationPricing(),
+  ]);
 
   const products = assignments
     .filter((a) => a.product.status === "ACTIVE" || a.product.status === "OUT_OF_STOCK")
@@ -76,7 +80,11 @@ export default async function NewOrderPage() {
           l&apos;équipe.
         </div>
       ) : (
-        <OrderForm products={products} minContribution={minContribution} />
+        <OrderForm
+          products={products}
+          minContribution={minContribution}
+          confirmationServiceFee={confirmationPricing.serviceFee.toNumber()}
+        />
       )}
       <p className="text-xs text-muted-foreground">
         Estimations calculées selon le moteur canonique de contribution (override produit → admin partenaire → niveau de performance → défaut global 30%).

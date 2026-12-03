@@ -15,6 +15,13 @@ export type GlobalCommission = {
  * Validation for every writable setting key. Deliberately free of Prisma
  * imports so the accepted values can be unit-tested without a database.
  */
+const decimalMoneyStringSchema = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .refine((v) => /^\d+(\.\d{1,3})?$/.test(v), {
+    message: "Montant invalide : maximum 3 décimales, non négatif.",
+  });
+
 export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodTypeAny> = {
   [SETTING_KEYS.SETTLEMENT_PERIOD_HOURS]: z
     .number()
@@ -71,4 +78,8 @@ export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodTypeAny> = {
   [SETTING_KEYS.DASHBOARD_DESIGN]: dashboardDesignSchema,
   [SETTING_KEYS.AUTH_DESIGN]: authPagesDesignSchema,
   [SETTING_KEYS.DELIVERY_PARTNERS]: deliveryPartnersConfigSchema,
+  [SETTING_KEYS.CONFIRMATION_SERVICE_FEE]: decimalMoneyStringSchema,
+  [SETTING_KEYS.CONFIRMATION_AGENT_EARNING]: decimalMoneyStringSchema,
+  [SETTING_KEYS.CONFIRMATION_PLATFORM_REVENUE]: decimalMoneyStringSchema,
+  [SETTING_KEYS.CONFIRMATION_PRICING_VERSION]: z.number().int().min(1),
 };

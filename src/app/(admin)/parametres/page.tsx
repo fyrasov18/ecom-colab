@@ -5,10 +5,15 @@ import { requireSession } from "@/lib/rbac";
 import { hasPermission } from "@/lib/permissions";
 import { listFinanceSettings } from "@/modules/settings/service";
 import { listPerformanceLevels } from "@/modules/finance/performance-service";
+import {
+  getConfirmationPricing,
+  getConfirmationPricingHistory,
+} from "@/modules/confirmation/pricing";
 import { getServerLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n";
 import { FinanceSettingsForm } from "./settings-form";
 import { PerformanceLevelsSection } from "./performance-levels-section";
+import { ConfirmationPricingSection } from "./confirmation-pricing-section";
 
 export const metadata: Metadata = { title: "Paramètres" };
 export const dynamic = "force-dynamic";
@@ -19,10 +24,12 @@ export default async function SettingsPage() {
     getServerLocale(),
   ]);
   const dict = getDictionary(locale);
-  const [settings, levels, canEdit] = await Promise.all([
+  const [settings, levels, canEdit, confirmationPricing, pricingHistory] = await Promise.all([
     listFinanceSettings(),
     listPerformanceLevels({ includeInactive: true }),
     hasPermission(user, "MANAGE_CONTRIBUTION_SETTINGS"),
+    getConfirmationPricing(),
+    getConfirmationPricingHistory(),
   ]);
 
   return (
@@ -135,6 +142,17 @@ export default async function SettingsPage() {
           description: s.description,
           value: s.value,
         }))}
+        canEdit={canEdit}
+      />
+
+      <ConfirmationPricingSection
+        initialConfig={{
+          serviceFee: confirmationPricing.serviceFee.toFixed(3),
+          agentEarning: confirmationPricing.agentEarning.toFixed(3),
+          platformRevenue: confirmationPricing.platformRevenue.toFixed(3),
+          version: confirmationPricing.version,
+        }}
+        history={pricingHistory}
         canEdit={canEdit}
       />
 

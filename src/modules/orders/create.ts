@@ -20,6 +20,7 @@ import {
 import {
   computeConfirmationServiceSplit,
 } from "@/modules/confirmation/constants";
+import { getConfirmationPricing } from "@/modules/confirmation/pricing";
 import { notifyConfirmationAgentsNewOrder } from "@/modules/confirmation/service";
 import {
   CONFIRMATION_TEXT,
@@ -198,11 +199,17 @@ export async function createOrder(
             );
           }
 
-          // ── Insufficient Commission Protection for PLATFORM_SERVICE ──
-          if (confirmationMethod === "PLATFORM_SERVICE") {
+          // ── Insufficient Commission Protection & Pricing Snapshot for PLATFORM_SERVICE ──
+          const confirmationPricing =
+            confirmationMethod === "PLATFORM_SERVICE"
+              ? await getConfirmationPricing(tx)
+              : null;
+
+          if (confirmationPricing) {
             const split = computeConfirmationServiceSplit(
               calculation.partnerEarning,
               calculation.platformShare,
+              confirmationPricing,
             );
             if (!split.eligible) {
               throw new OrderError(split.reason);
@@ -268,9 +275,23 @@ export async function createOrder(
             : Prisma.JsonNull;
 
           const isPlatformService = confirmationMethod === "PLATFORM_SERVICE";
-          const projectedNetEarning = isPlatformService
-            ? calculation.partnerEarning.minus(1.2)
-            : calculation.partnerEarning;
+          const projectedNetEarning =
+            isPlatformService && confirmationPricing
+              ? calculation.partnerEarning.minus(confirmationPricing.serviceFee)
+              : calculation.partnerEarning;
+
+          const storedInitialSnapshot =
+            isPlatformService && confirmationPricing
+              ? {
+                  ...initialSnapshot,
+                  confirmationPricing: {
+                    serviceFee: confirmationPricing.serviceFee.toFixed(3),
+                    agentEarning: confirmationPricing.agentEarning.toFixed(3),
+                    platformRevenue: confirmationPricing.platformRevenue.toFixed(3),
+                    version: confirmationPricing.version,
+                  },
+                }
+              : initialSnapshot;
 
           const order = await tx.order.create({
             data: {
@@ -283,6 +304,18 @@ export async function createOrder(
               confirmationStatus: isPlatformService ? "PENDING_CONFIRMATION" : "CONFIRMED",
               confirmedByUserId: isConfirmed ? actorId : null,
               confirmationCompletedAt: confirmedAt,
+              confirmationFee:
+                isPlatformService && confirmationPricing
+                  ? confirmationPricing.serviceFee.toFixed(3)
+                  : "0.000",
+              confirmationAgentEarning:
+                isPlatformService && confirmationPricing
+                  ? confirmationPricing.agentEarning.toFixed(3)
+                  : "0.000",
+              confirmationPlatformRevenue:
+                isPlatformService && confirmationPricing
+                  ? confirmationPricing.platformRevenue.toFixed(3)
+                  : "0.000",
               grossPartnerEarning: calculation.partnerEarning.toFixed(3),
               netPartnerEarning: projectedNetEarning.toFixed(3),
               quantity,
@@ -302,7 +335,7 @@ export async function createOrder(
               partnerSharePercentage: calculation.performanceLevelName
                 ? calculation.rate.toFixed(2)
                 : null,
-              initialSnapshot: initialSnapshot as unknown as Prisma.InputJsonValue,
+              initialSnapshot: storedInitialSnapshot as unknown as Prisma.InputJsonValue,
               finalSnapshot,
               items: {
                 create: {

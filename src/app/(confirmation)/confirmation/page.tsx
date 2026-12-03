@@ -19,6 +19,7 @@ export default async function ConfirmationDashboardPage() {
     confirmationCompletedAt: o.confirmationCompletedAt?.toISOString() ?? null,
     callbackScheduledAt: o.callbackScheduledAt?.toISOString() ?? null,
     confirmationNotes: o.confirmationNotes,
+    confirmationAgentEarning: o.confirmationAgentEarning.toFixed(3),
     quantity: o.quantity,
     unitSellingPrice: o.unitSellingPrice.toString(),
     createdAt: o.createdAt.toISOString(),

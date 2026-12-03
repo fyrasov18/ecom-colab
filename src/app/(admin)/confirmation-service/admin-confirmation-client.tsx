@@ -199,7 +199,7 @@ export function AdminConfirmationClient({
         <Card>
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs text-muted-foreground">Frais service facturés (1.200 DT)</p>
+              <p className="text-xs text-muted-foreground">Frais service facturés</p>
               <p className="text-xl font-bold">{summary.totalServiceFees} DT</p>
             </div>
             <Coins className="h-7 w-7 text-blue-500/70" />
@@ -208,7 +208,7 @@ export function AdminConfirmationClient({
         <Card>
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs text-muted-foreground">Revenu net plateforme (0.200 DT)</p>
+              <p className="text-xs text-muted-foreground">Revenu net plateforme</p>
               <p className="text-xl font-bold text-emerald-600">{summary.totalPlatformRevenue} DT</p>
             </div>
             <TrendingUp className="h-7 w-7 text-emerald-500/70" />
@@ -217,7 +217,7 @@ export function AdminConfirmationClient({
         <Card>
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs text-muted-foreground">Gains confirmatrices (1.000 DT)</p>
+              <p className="text-xs text-muted-foreground">Gains confirmatrices</p>
               <p className="text-xl font-bold">{summary.totalAgentEarnings} DT</p>
             </div>
             <CreditCard className="h-7 w-7 text-violet-500/70" />
@@ -591,7 +591,7 @@ export function AdminConfirmationClient({
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-base">
-            Responsabilités &amp; Récupération des Frais (1.200 DT)
+            Responsabilités &amp; Récupération des Frais
           </CardTitle>
           <NativeSelect
             value={liabilityFilter}
@@ -698,7 +698,7 @@ export function AdminConfirmationClient({
             </DialogTitle>
             <DialogDescription>
               Assignez la responsabilité. Les décisions Erreur confirmatrice, Défaillance
-              logistique ou Erreur plateforme exonèrent automatiquement le partenaire (1.200 DT).
+              logistique ou Erreur plateforme exonèrent automatiquement le partenaire ({selectedLiability?.originalFee ?? "0.000"} DT).
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">

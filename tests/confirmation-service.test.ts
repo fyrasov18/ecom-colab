@@ -5,6 +5,7 @@ import {
   CONFIRMATION_SERVICE_FEE,
   computeConfirmationServiceSplit,
 } from "@/modules/confirmation/constants";
+import { confirmationPricingInputSchema } from "@/modules/confirmation/pricing";
 import { deriveWalletBalances } from "@/modules/finance/rules";
 import { createOrderSchema } from "@/modules/orders/schemas";
 import { checkTransition } from "@/modules/orders/transitions";
@@ -168,5 +169,59 @@ describe("Confirmation Service — RBAC & Role Isolation", () => {
     expect(matchPrefix("/confirmation", CONFIRMATION_PREFIXES)).toBe(true);
     expect(matchPrefix("/confirmation/gains", CONFIRMATION_PREFIXES)).toBe(true);
     expect(matchPrefix("/dashboard", CONFIRMATION_PREFIXES)).toBe(false);
+  });
+});
+
+describe("Confirmation Service — Dynamic Pricing Validation & Custom Splits", () => {
+  it("validates valid dynamic pricing, rejects invalid splits, negatives, and >3 decimal precision", () => {
+    const valid = confirmationPricingInputSchema.safeParse({
+      serviceFee: "1.500",
+      agentEarning: "1.200",
+      platformRevenue: "0.300",
+      reason: "Ajustement tarifaire validé",
+    });
+    expect(valid.success).toBe(true);
+
+    const invalidSplit = confirmationPricingInputSchema.safeParse({
+      serviceFee: "1.500",
+      agentEarning: "1.000",
+      platformRevenue: "0.200",
+      reason: "Test split invalide",
+    });
+    expect(invalidSplit.success).toBe(false);
+
+    const negative = confirmationPricingInputSchema.safeParse({
+      serviceFee: "-1.200",
+      agentEarning: "1.000",
+      platformRevenue: "0.200",
+      reason: "Test négatif",
+    });
+    expect(negative.success).toBe(false);
+
+    const badPrecision = confirmationPricingInputSchema.safeParse({
+      serviceFee: "1.2005",
+      agentEarning: "1.000",
+      platformRevenue: "0.2005",
+      reason: "Test précision",
+    });
+    expect(badPrecision.success).toBe(false);
+
+    const zeroFee = confirmationPricingInputSchema.safeParse({
+      serviceFee: "0.000",
+      agentEarning: "0.000",
+      platformRevenue: "0.000",
+      reason: "Test zéro",
+    });
+    expect(zeroFee.success).toBe(false);
+
+    const customSplit = computeConfirmationServiceSplit(4.4, 6.6, {
+      serviceFee: "1.500",
+      agentEarning: "1.200",
+      platformRevenue: "0.300",
+    });
+    expect(customSplit.eligible).toBe(true);
+    if (!customSplit.eligible) return;
+    expect(customSplit.netPartnerEarning.toFixed(3)).toBe("2.900");
+    expect(customSplit.platformTotalShare.toFixed(3)).toBe("6.900");
   });
 });

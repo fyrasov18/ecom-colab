@@ -299,6 +299,21 @@ const { state, mockPrisma } = vi.hoisted(() => {
         state.agentLedger.push(row);
         return row;
       }),
+      findMany: vi.fn(async ({ where }: { where: { agentId: string } }) => {
+        return state.agentLedger.filter((l) => l.agentId === where.agentId);
+      }),
+    },
+    confirmationAgentPayout: {
+      findMany: vi.fn(async () => [
+        {
+          id: "pay-1",
+          agentId: "agent-1",
+          amount: new Prisma.Decimal("0.400"),
+          paymentMethod: "Virement",
+          paidAt: new Date(),
+          paidBy: { firstName: "Admin", lastName: "Test" },
+        },
+      ]),
     },
     confirmationLiability: {
       findUnique: vi.fn(async ({ where }: { where: { orderId: string } }) => {
@@ -387,6 +402,7 @@ import {
   claimConfirmationOrder,
   confirmServiceOrder,
   ConfirmationError,
+  getConfirmationAgentEarnings,
   markServiceOrderNegative,
 } from "@/modules/confirmation/service";
 import { createLedgerEntry, createPartnerEarning } from "@/modules/finance/ledger";
@@ -405,9 +421,9 @@ function seedOrder(overrides: Partial<Parameters<typeof state.orders.set>[1]> = 
     confirmationAssignedAt: null,
     confirmedByUserId: null,
     confirmationCompletedAt: null,
-    confirmationFee: new Prisma.Decimal("0.000"),
-    confirmationAgentEarning: new Prisma.Decimal("0.000"),
-    confirmationPlatformRevenue: new Prisma.Decimal("0.000"),
+    confirmationFee: new Prisma.Decimal("1.200"),
+    confirmationAgentEarning: new Prisma.Decimal("1.000"),
+    confirmationPlatformRevenue: new Prisma.Decimal("0.200"),
     grossPartnerEarning: new Prisma.Decimal("4.400"),
     netPartnerEarning: new Prisma.Decimal("3.200"),
     partnerEarning: new Prisma.Decimal("4.40"),
@@ -578,5 +594,19 @@ describe("Confirmation Service — Service & Financial Integration", () => {
         (n) => n.scope === "backoffice" && n.link === "/logistique",
       ),
     ).toBe(true);
+  });
+
+  it("computes historical agent earnings solely from ledger & payout records without SystemSetting dependency", async () => {
+    seedOrder({
+      confirmationStatus: "IN_PROGRESS",
+      confirmationAgentId: "agent-1",
+    });
+    await confirmServiceOrder({ orderId: "ord-1" }, { id: "agent-1", role: "CONFIRMATION_AGENT" });
+
+    const earnings = await getConfirmationAgentEarnings("agent-1");
+    expect(earnings.grossPayable.toFixed(3)).toBe("1.000");
+    expect(earnings.totalPaid.toFixed(3)).toBe("0.400");
+    expect(earnings.remainingPayable.toFixed(3)).toBe("0.600");
+    expect(earnings.ledgerRows).toHaveLength(1);
   });
 });

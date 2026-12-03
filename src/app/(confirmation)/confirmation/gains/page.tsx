@@ -23,7 +23,7 @@ export default async function ConfirmationGainsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Mes gains de confirmation</h1>
         <p className="text-sm text-muted-foreground">
-          Suivi réel basé sur le grand livre : {earnings.earningPerOrder.toFixed(3)} DT par commande confirmée.
+          Suivi réel basé sur le grand livre : montants selon les tarifs enregistrés par commande.
         </p>
       </div>
 

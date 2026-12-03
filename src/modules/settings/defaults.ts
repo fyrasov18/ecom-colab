@@ -30,6 +30,10 @@ export const SETTING_KEYS = {
   DASHBOARD_DESIGN: "branding.dashboard_design",
   AUTH_DESIGN: "branding.auth_design",
   DELIVERY_PARTNERS: "branding.delivery_partners",
+  CONFIRMATION_SERVICE_FEE: "confirmation.service_fee",
+  CONFIRMATION_AGENT_EARNING: "confirmation.agent_earning",
+  CONFIRMATION_PLATFORM_REVENUE: "confirmation.platform_revenue",
+  CONFIRMATION_PRICING_VERSION: "confirmation.pricing_version",
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -95,6 +99,10 @@ export const SETTING_DEFAULTS = {
   [SETTING_KEYS.DASHBOARD_DESIGN]: DEFAULT_DASHBOARD_DESIGN,
   [SETTING_KEYS.AUTH_DESIGN]: DEFAULT_AUTH_PAGES_DESIGN,
   [SETTING_KEYS.DELIVERY_PARTNERS]: DEFAULT_DELIVERY_PARTNERS_CONFIG,
+  [SETTING_KEYS.CONFIRMATION_SERVICE_FEE]: "1.200",
+  [SETTING_KEYS.CONFIRMATION_AGENT_EARNING]: "1.000",
+  [SETTING_KEYS.CONFIRMATION_PLATFORM_REVENUE]: "0.200",
+  [SETTING_KEYS.CONFIRMATION_PRICING_VERSION]: 1,
 } satisfies Record<SettingKey, unknown>;
 
 export const SETTING_CATEGORIES: Record<string, string> = {
@@ -121,6 +129,10 @@ export const SETTING_CATEGORIES: Record<string, string> = {
   [SETTING_KEYS.DASHBOARD_DESIGN]: "branding",
   [SETTING_KEYS.AUTH_DESIGN]: "branding",
   [SETTING_KEYS.DELIVERY_PARTNERS]: "branding",
+  [SETTING_KEYS.CONFIRMATION_SERVICE_FEE]: "confirmation",
+  [SETTING_KEYS.CONFIRMATION_AGENT_EARNING]: "confirmation",
+  [SETTING_KEYS.CONFIRMATION_PLATFORM_REVENUE]: "confirmation",
+  [SETTING_KEYS.CONFIRMATION_PRICING_VERSION]: "confirmation",
 };
 
 export const SETTING_DESCRIPTIONS: Record<string, string> = {
@@ -166,4 +178,12 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     "Taux de commission Niveau 5 appliqué sur le Pool B (défaut : 0.30 = 30%).",
   [SETTING_KEYS.REFERRAL_AUTO_PROMOTION_ENABLED]:
     "Activer la promotion automatique de niveau de parrainage (défaut : false, requiert confirmation admin).",
+  [SETTING_KEYS.CONFIRMATION_SERVICE_FEE]:
+    "Frais totaux du service de confirmation facturés au partenaire (DT, défaut : 1.200).",
+  [SETTING_KEYS.CONFIRMATION_AGENT_EARNING]:
+    "Part de la confirmatrice par commande confirmée (DT, défaut : 1.000).",
+  [SETTING_KEYS.CONFIRMATION_PLATFORM_REVENUE]:
+    "Revenu net plateforme par commande confirmée (DT, défaut : 0.200).",
+  [SETTING_KEYS.CONFIRMATION_PRICING_VERSION]:
+    "Version incrémentale de la tarification du service de confirmation.",
 };

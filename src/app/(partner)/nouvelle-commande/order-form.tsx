@@ -59,9 +59,11 @@ function getSourceLabel(source: string, levelName?: string | null) {
 export function OrderForm({
   products,
   minContribution = 7,
+  confirmationServiceFee = CONFIRMATION_SERVICE_FEE_NUM,
 }: {
   products: ProductOption[];
   minContribution?: number;
+  confirmationServiceFee?: number;
 }) {
   const { t, formatMoney } = useI18n();
   const router = useRouter();
@@ -345,7 +347,7 @@ export function OrderForm({
                       <>
                         <Row
                           label="Frais service confirmation (si confirmée)"
-                          value={`− ${formatMoney(CONFIRMATION_SERVICE_FEE_NUM)}`}
+                          value={`− ${formatMoney(confirmationServiceFee)}`}
                         />
                         <Row
                           label="Commission nette estimée"
@@ -353,7 +355,7 @@ export function OrderForm({
                             Math.max(
                               0,
                               calculation.partnerEarning.toNumber() -
-                                CONFIRMATION_SERVICE_FEE_NUM,
+                                confirmationServiceFee,
                             ),
                           )}
                           bold
@@ -401,7 +403,7 @@ export function OrderForm({
               const serviceEligible =
                 !!calculation &&
                 calculation.isEligible &&
-                calculation.partnerEarning.toNumber() >= CONFIRMATION_SERVICE_FEE_NUM;
+                calculation.partnerEarning.toNumber() >= confirmationServiceFee;
               const effectiveMethod =
                 confirmationMethod === "PLATFORM_SERVICE" && !serviceEligible
                   ? "PARTNER"
@@ -479,18 +481,18 @@ export function OrderForm({
                             Confirmation par notre service
                           </span>
                           <Badge variant="secondary" className="text-[10px] font-semibold">
-                            1.200 DT
+                            {confirmationServiceFee.toFixed(3)} DT
                           </Badge>
                         </div>
                         <p className="text-muted-foreground leading-relaxed">
                           Notre équipe contacte le client et s&apos;occupe de la confirmation.
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                          Frais de 1.200 DT déduits de votre commission uniquement si la commande est confirmée par notre service.
+                          Frais de {confirmationServiceFee.toFixed(3)} DT déduits de votre commission uniquement si la commande est confirmée par notre service.
                         </p>
                         {!serviceEligible && calculation && calculation.isEligible && (
                           <p className="font-medium text-destructive">
-                            Commission brute insuffisante (&lt; 1.200 DT) pour utiliser ce service.
+                            Commission brute insuffisante (&lt; {confirmationServiceFee.toFixed(3)} DT) pour utiliser ce service.
                           </p>
                         )}
                       </div>

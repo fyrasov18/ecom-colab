@@ -285,7 +285,7 @@ export async function updateConfirmationLiabilityDecision(
       await notifyPartnerAccount(tx, liability.partnerId, {
         type: "CONFIRMATION",
         title: `Frais de confirmation exonérés — commande #${liability.order.orderNumber}`,
-        body: `Les frais de confirmation (1.200 DT) ont été annulés (${LIABILITY_DECISION_LABELS[input.decision]}). Motif : ${input.reason}`,
+        body: `Les frais de confirmation (${roundMoney(d(liability.originalFee)).toFixed(3)} DT) ont été annulés (${LIABILITY_DECISION_LABELS[input.decision]}). Motif : ${input.reason}`,
         link: `/mes-commandes/${liability.orderId}`,
       });
     } else if (isLiable) {

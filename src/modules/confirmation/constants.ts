@@ -32,50 +32,60 @@ export type ConfirmationSplitResult =
       serviceFee: Decimal;
     };
 
+export type ConfirmationPricingInput = {
+  serviceFee: Decimal | number | string;
+  agentEarning: Decimal | number | string;
+  platformRevenue: Decimal | number | string;
+};
+
 /**
  * Pure financial split for Ecom Partner Confirmation Service.
  *
  * Invariants:
- *   Partner Net Commission = Partner Gross Commission - 1.200 DT
- *   Agent Earnings         = 1.000 DT
- *   Platform Service Rev   = 0.200 DT
- *   Platform Total Share   = Original Platform Share + 0.200 DT
+ *   Partner Net Commission = Partner Gross Commission - Service Fee
+ *   Service Fee            = Agent Earnings + Platform Service Revenue
+ *   Platform Total Share   = Original Platform Share + Platform Service Revenue
  *   Partner Net + Agent Earnings + Platform Total Share = Original Contribution
  *
  * Insufficient Commission Protection:
- *   If grossPartnerEarning < 1.200 DT, PLATFORM_SERVICE is ineligible.
+ *   If grossPartnerEarning < serviceFee, PLATFORM_SERVICE is ineligible.
  */
 export function computeConfirmationServiceSplit(
   grossPartnerEarningInput: Decimal | number | string,
   originalPlatformShareInput: Decimal | number | string,
+  pricing: ConfirmationPricingInput = {
+    serviceFee: CONFIRMATION_SERVICE_FEE,
+    agentEarning: CONFIRMATION_AGENT_EARNING,
+    platformRevenue: CONFIRMATION_PLATFORM_REVENUE,
+  },
 ): ConfirmationSplitResult {
   const grossPartnerEarning = roundMoney(d(grossPartnerEarningInput));
   const originalPlatformShare = roundMoney(d(originalPlatformShareInput));
+  const serviceFee = roundMoney(d(pricing.serviceFee));
+  const agentEarning = roundMoney(d(pricing.agentEarning));
+  const platformServiceRevenue = roundMoney(d(pricing.platformRevenue));
 
-  if (grossPartnerEarning.lessThan(CONFIRMATION_SERVICE_FEE)) {
+  if (grossPartnerEarning.lessThan(serviceFee)) {
     return {
       eligible: false,
-      reason:
-        "La commission brute du partenaire est inférieure à 1.200 DT. Le service de confirmation ne peut pas être sélectionné.",
+      reason: `La commission brute du partenaire est inférieure à ${serviceFee.toFixed(3)} DT. Le service de confirmation ne peut pas être sélectionné.`,
       grossPartnerEarning,
-      serviceFee: CONFIRMATION_SERVICE_FEE,
+      serviceFee,
     };
   }
 
-  const netPartnerEarning = roundMoney(
-    grossPartnerEarning.minus(CONFIRMATION_SERVICE_FEE),
-  );
+  const netPartnerEarning = roundMoney(grossPartnerEarning.minus(serviceFee));
   const platformTotalShare = roundMoney(
-    originalPlatformShare.plus(CONFIRMATION_PLATFORM_REVENUE),
+    originalPlatformShare.plus(platformServiceRevenue),
   );
 
   return {
     eligible: true,
     grossPartnerEarning,
-    serviceFee: CONFIRMATION_SERVICE_FEE,
+    serviceFee,
     netPartnerEarning,
-    agentEarning: CONFIRMATION_AGENT_EARNING,
-    platformServiceRevenue: CONFIRMATION_PLATFORM_REVENUE,
+    agentEarning,
+    platformServiceRevenue,
     originalPlatformShare,
     platformTotalShare,
   };

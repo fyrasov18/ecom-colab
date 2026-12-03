@@ -168,9 +168,14 @@ export default async function PartnerOrderDetailPage({
                 <p className="text-muted-foreground">
                   Frais service confirmation :{" "}
                   <strong>
-                    {Number(order.confirmationFee) > 0
+                    {order.confirmationStatus === "CONFIRMED" && Number(order.confirmationFee) > 0
                       ? `− ${formatPrice(order.confirmationFee)} ${currencySymbol}`
-                      : "0.000 (appliqué uniquement si confirmée)"}
+                      : (order.confirmationStatus === "PENDING_CONFIRMATION" ||
+                            order.confirmationStatus === "IN_PROGRESS" ||
+                            order.confirmationStatus === "CALLBACK_REQUESTED") &&
+                          Number(order.confirmationFee) > 0
+                        ? `Frais prévus : ${formatPrice(order.confirmationFee)} ${currencySymbol} (appliqués uniquement après confirmation réussie)`
+                        : `0.000 ${currencySymbol} (aucun frais facturé)`}
                   </strong>
                 </p>
                 <p className="font-medium text-primary">

@@ -16,9 +16,6 @@ import {
 import { dispatchPartnerPushEvent } from "@/modules/push/service";
 import {
   ACTIVE_CONFIRMATION_STATUSES,
-  CONFIRMATION_AGENT_EARNING,
-  CONFIRMATION_PLATFORM_REVENUE,
-  CONFIRMATION_SERVICE_FEE,
   computeConfirmationServiceSplit,
 } from "./constants";
 import {
@@ -338,6 +335,9 @@ export async function confirmServiceOrder(
           confirmationMethod: true,
           confirmationStatus: true,
           confirmationAgentId: true,
+          confirmationFee: true,
+          confirmationAgentEarning: true,
+          confirmationPlatformRevenue: true,
           grossPartnerEarning: true,
           partnerEarning: true,
           platformShare: true,
@@ -368,11 +368,32 @@ export async function confirmServiceOrder(
         throw new ConfirmationError("Cette commande est assignée à une autre confirmatrice.");
       }
 
+      // Use the immutable pricing snapshot captured at order creation time.
+      // Never read current Admin settings for an already-created order.
+      // Reject legacy/missing snapshots (e.g. 0.000 / 0.000 / 0.000) safely for Admin review.
+      const snapshotServiceFee = roundMoney(d(order.confirmationFee));
+      const snapshotAgentEarning = roundMoney(d(order.confirmationAgentEarning));
+      const snapshotPlatformRevenue = roundMoney(d(order.confirmationPlatformRevenue));
+
+      if (
+        !snapshotServiceFee.greaterThan(0) ||
+        snapshotAgentEarning.lessThan(0) ||
+        snapshotPlatformRevenue.lessThan(0) ||
+        !snapshotServiceFee.equals(
+          roundMoney(snapshotAgentEarning.plus(snapshotPlatformRevenue)),
+        )
+      ) {
+        throw new ConfirmationError(
+          "Snapshot tarifaire manquant ou invalide sur cette commande. Revue administrateur requise avant confirmation.",
+        );
+      }
+
       const grossCommission = order.grossPartnerEarning ?? order.partnerEarning;
-      const split = computeConfirmationServiceSplit(
-        grossCommission,
-        order.platformShare,
-      );
+      const split = computeConfirmationServiceSplit(grossCommission, order.platformShare, {
+        serviceFee: snapshotServiceFee,
+        agentEarning: snapshotAgentEarning,
+        platformRevenue: snapshotPlatformRevenue,
+      });
       if (!split.eligible) {
         throw new ConfirmationError(split.reason);
       }
@@ -395,10 +416,10 @@ export async function confirmServiceOrder(
           confirmationAssignedAt: order.confirmationAgentId ? undefined : now,
           confirmedByUserId: actor.id,
           confirmationCompletedAt: now,
-          confirmationFee: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
-          confirmationAgentEarning: new Prisma.Decimal(CONFIRMATION_AGENT_EARNING.toFixed(3)),
+          confirmationFee: new Prisma.Decimal(snapshotServiceFee.toFixed(3)),
+          confirmationAgentEarning: new Prisma.Decimal(snapshotAgentEarning.toFixed(3)),
           confirmationPlatformRevenue: new Prisma.Decimal(
-            CONFIRMATION_PLATFORM_REVENUE.toFixed(3),
+            snapshotPlatformRevenue.toFixed(3),
           ),
           grossPartnerEarning: new Prisma.Decimal(split.grossPartnerEarning.toFixed(3)),
           netPartnerEarning: new Prisma.Decimal(split.netPartnerEarning.toFixed(3)),
@@ -437,12 +458,12 @@ export async function confirmServiceOrder(
         },
       });
 
-      // 1. Partner debit of 1.200 DT (PENDING until order delivery/settlement so availableBalance never goes negative mid-flight)
+      // 1. Partner debit from order snapshot (PENDING until order delivery/settlement so availableBalance never goes negative mid-flight)
       await createLedgerEntry(tx, {
         partnerId: order.partnerId,
         orderId: order.id,
         type: "CONFIRMATION_FEE",
-        amount: CONFIRMATION_SERVICE_FEE.negated(),
+        amount: snapshotServiceFee.negated(),
         status: "PENDING",
         availableAt: null,
         idempotencyKey: `confirmation-fee:order:${order.id}`,
@@ -451,7 +472,7 @@ export async function confirmServiceOrder(
       });
       await recomputeWallet(tx, order.partnerId);
 
-      // 2. Confirmation Agent payable credit (1.000 DT) + Platform revenue (0.200 DT)
+      // 2. Confirmation Agent payable credit + Platform revenue from order snapshot
       const agentLedgerKey = `confirmation-earning:order:${order.id}`;
       const existingAgentEntry = await tx.confirmationAgentLedger.findUnique({
         where: { idempotencyKey: agentLedgerKey },
@@ -464,10 +485,10 @@ export async function confirmServiceOrder(
               orderId: order.id,
               partnerId: order.partnerId,
               type: "CONFIRMATION_EARNING",
-              amount: new Prisma.Decimal(CONFIRMATION_AGENT_EARNING.toFixed(3)),
-              serviceFee: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
+              amount: new Prisma.Decimal(snapshotAgentEarning.toFixed(3)),
+              serviceFee: new Prisma.Decimal(snapshotServiceFee.toFixed(3)),
               platformRevenue: new Prisma.Decimal(
-                CONFIRMATION_PLATFORM_REVENUE.toFixed(3),
+                snapshotPlatformRevenue.toFixed(3),
               ),
               description: `Confirmation commande #${order.orderNumber}`,
               idempotencyKey: agentLedgerKey,
@@ -481,7 +502,7 @@ export async function confirmServiceOrder(
         }
       }
 
-      // 3. Create ConfirmationLiability record (1.200 DT, PENDING until delivery/outcome)
+      // 3. Create ConfirmationLiability record from order snapshot (PENDING until delivery/outcome)
       const existingLiability = await tx.confirmationLiability.findUnique({
         where: { orderId: order.id },
       });
@@ -494,10 +515,10 @@ export async function confirmServiceOrder(
               agentId: earningAgentId,
               decision: "UNDETERMINED",
               feeStatus: "PENDING",
-              originalFee: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
+              originalFee: new Prisma.Decimal(snapshotServiceFee.toFixed(3)),
               recoveredAmount: new Prisma.Decimal("0.000"),
               waivedAmount: new Prisma.Decimal("0.000"),
-              remainingAmount: new Prisma.Decimal(CONFIRMATION_SERVICE_FEE.toFixed(3)),
+              remainingAmount: new Prisma.Decimal(snapshotServiceFee.toFixed(3)),
             },
           });
         } catch (err) {
@@ -518,10 +539,10 @@ export async function confirmServiceOrder(
           confirmationStatus: "CONFIRMED",
           agentId: earningAgentId,
           grossPartnerEarning: split.grossPartnerEarning.toFixed(3),
-          confirmationFee: CONFIRMATION_SERVICE_FEE.toFixed(3),
+          confirmationFee: snapshotServiceFee.toFixed(3),
           netPartnerEarning: split.netPartnerEarning.toFixed(3),
-          agentEarning: CONFIRMATION_AGENT_EARNING.toFixed(3),
-          platformRevenue: CONFIRMATION_PLATFORM_REVENUE.toFixed(3),
+          agentEarning: snapshotAgentEarning.toFixed(3),
+          platformRevenue: snapshotPlatformRevenue.toFixed(3),
         },
       });
 
@@ -529,7 +550,7 @@ export async function confirmServiceOrder(
       await notifyPartnerAccount(tx, order.partnerId, {
         type: "CONFIRMATION",
         title: `Commande #${order.orderNumber} confirmée`,
-        body: `Votre commande #${order.orderNumber} a été confirmée par notre service (${CONFIRMATION_SERVICE_FEE.toFixed(3)} DT déduits) et transmise à la logistique.`,
+        body: `Votre commande #${order.orderNumber} a été confirmée par notre service (${snapshotServiceFee.toFixed(3)} DT déduits) et transmise à la logistique.`,
         link: `/mes-commandes/${order.id}`,
       });
 
@@ -788,6 +809,8 @@ export async function listConfirmationOrders(opts: {
       confirmationCompletedAt: true,
       callbackScheduledAt: true,
       confirmationNotes: true,
+      confirmationFee: true,
+      confirmationAgentEarning: true,
       quantity: true,
       unitSellingPrice: true,
       createdAt: true,
@@ -869,7 +892,6 @@ export async function getConfirmationAgentEarnings(agentId: string) {
 
   return {
     confirmedOrdersCount: confirmedOrders,
-    earningPerOrder: CONFIRMATION_AGENT_EARNING,
     grossPayable,
     totalPaid,
     remainingPayable,

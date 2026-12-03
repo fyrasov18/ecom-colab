@@ -57,6 +57,7 @@ export type ConfirmationOrderRow = {
   confirmationCompletedAt: string | null;
   callbackScheduledAt: string | null;
   confirmationNotes: string | null;
+  confirmationAgentEarning: string;
   quantity: number;
   unitSellingPrice: string;
   createdAt: string;
@@ -478,7 +479,7 @@ export function ConfirmationBoard({
           <DialogHeader>
             <DialogTitle>Confirmer la commande #{confirmDialogOrder?.orderNumber}</DialogTitle>
             <DialogDescription>
-              La commande sera immédiatement transmise à la logistique. Votre gain de 1.000 DT sera crédité.
+              La commande sera immédiatement transmise à la logistique. Votre gain de {confirmDialogOrder?.confirmationAgentEarning ?? "0.000"} DT sera crédité.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
