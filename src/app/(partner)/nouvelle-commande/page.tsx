@@ -48,6 +48,7 @@ export default async function NewOrderPage() {
         commissionType: rule.type,
         commissionValue: Number(rule.rate),
         commissionSource: rule.source,
+        performanceLevelId: rule.performanceLevelId,
         performanceLevelName: rule.performanceLevelName,
       };
     });

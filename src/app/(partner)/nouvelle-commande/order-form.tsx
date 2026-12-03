@@ -36,6 +36,7 @@ type ProductOption = {
   commissionType: "PERCENTAGE" | "FIXED";
   commissionValue: number;
   commissionSource: string;
+  performanceLevelId?: string | null;
   performanceLevelName?: string | null;
 };
 
@@ -126,6 +127,7 @@ export function OrderForm({
     if (!product || quantity < 1) return null;
     return calculateOrderContribution({
       sellingPrice: effectiveSellingPrice,
+      isCustomSellingPrice: isCustomPrice,
       quantity,
       purchaseCost: product.purchaseCost,
       packagingCost: product.packagingCost,
@@ -136,11 +138,11 @@ export function OrderForm({
         type: product.commissionType,
         rate: d(product.commissionValue),
         source: product.commissionSource as CommissionSource,
-        performanceLevelId: null,
+        performanceLevelId: product.performanceLevelId ?? null,
         performanceLevelName: product.performanceLevelName ?? null,
       },
     });
-  }, [product, quantity, effectiveSellingPrice, minContribution]);
+  }, [product, quantity, effectiveSellingPrice, isCustomPrice, minContribution]);
 
   return (
     <form action={formAction} className="grid gap-5 lg:grid-cols-5">

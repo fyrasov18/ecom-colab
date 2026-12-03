@@ -4,6 +4,13 @@ import bcrypt from "bcryptjs";
 import { createOrder, OrderError } from "@/modules/orders/create";
 import { changeOrderStatus, StatusError } from "@/modules/orders/status";
 import { getPartnerOrder } from "@/modules/orders/queries";
+import {
+  calculateOrderContribution,
+  resolveContributionRate,
+} from "@/modules/finance/contribution-engine";
+import { getConfirmationPricing } from "@/modules/confirmation/pricing";
+import { getGlobalCommission, getMinOrderContribution } from "@/modules/settings/service";
+import { d } from "@/lib/money";
 
 const prisma = new PrismaClient();
 const stamp = Date.now();
@@ -344,6 +351,205 @@ describe("Order lifecycle integration (spec §33)", () => {
       3_600_000;
     expect(Math.round(diff)).toBe(48);
     await prisma.order.delete({ where: { id: o.id } });
+  });
+
+  it("createOrder previewSnapshot integrity across PERFORMANCE_LEVEL, overrides, GLOBAL, and Confirmation Fee", async () => {
+    const level = await prisma.performanceLevel.create({
+      data: {
+        name: `Starter-Int-${stamp}`,
+        sharePercentage: 40,
+        isActive: true,
+        sortOrder: 99,
+      },
+    });
+    const prevLevelId = (
+      await prisma.partner.findUniqueOrThrow({ where: { id: partnerAId }, select: { performanceLevelId: true } })
+    ).performanceLevelId;
+
+    await prisma.partner.update({
+      where: { id: partnerAId },
+      data: { performanceLevelId: level.id, defaultCommissionValue: null },
+    });
+
+    const createdOrderIds: string[] = [];
+    try {
+      const [globalCommission, minContribution, pricing] = await Promise.all([
+        getGlobalCommission(),
+        getMinOrderContribution(),
+        getConfirmationPricing(),
+      ]);
+
+      const buildPreviewSnapshot = (opts: {
+        partnerProduct?: { commissionType: "PERCENTAGE" | "FIXED" | null; commissionValue: number | null };
+        partner?: { commissionType: "PERCENTAGE" | "FIXED" | null; commissionValue: number | null };
+        performanceLevel?: { id: string; name: string; sharePercentage: number; isActive: boolean } | null;
+        overrideLevelId?: string | null;
+        sellingPrice?: number;
+      }) => {
+        const rule = resolveContributionRate({
+          partnerProduct: opts.partnerProduct,
+          partner: opts.partner,
+          performanceLevel: opts.performanceLevel,
+          global: globalCommission,
+        });
+        return calculateOrderContribution({
+          sellingPrice: opts.sellingPrice ?? 60,
+          isCustomSellingPrice: (opts.sellingPrice ?? 60) !== 50,
+          quantity: 2,
+          purchaseCost: 20,
+          packagingCost: 1,
+          deliveryCost: 7,
+          discount: 0,
+          minContributionThreshold: minContribution,
+          rateRule: {
+            type: rule.type,
+            rate: d(Number(rule.rate)),
+            source: rule.source,
+            performanceLevelId:
+              opts.overrideLevelId !== undefined ? opts.overrideLevelId : rule.performanceLevelId,
+            performanceLevelName: rule.performanceLevelName,
+          },
+        }).snapshot;
+      };
+
+      const levelObj = { id: level.id, name: level.name, sharePercentage: 40, isActive: true };
+
+      // 1. PLATFORM_SERVICE with PERFORMANCE_LEVEL succeeds and preserves Confirmation Service Fee integrity
+      const levelPreview = buildPreviewSnapshot({ performanceLevel: levelObj });
+      const svcOrder = await createOrder(
+        orderInput({
+          confirmationMethod: "PLATFORM_SERVICE",
+          confirmed: undefined,
+          previewSnapshot: JSON.stringify(levelPreview),
+        }) as never,
+        { partnerId: partnerAId, actorId: partnerAUserId },
+      );
+      createdOrderIds.push(svcOrder.id);
+      expect(svcOrder.commissionSource).toBe("PERFORMANCE_LEVEL");
+      expect(svcOrder.confirmationMethod).toBe("PLATFORM_SERVICE");
+      expect(svcOrder.confirmationFee.toFixed(3)).toBe(pricing.serviceFee.toFixed(3));
+      expect(svcOrder.confirmationAgentEarning.toFixed(3)).toBe(pricing.agentEarning.toFixed(3));
+      expect(svcOrder.confirmationPlatformRevenue.toFixed(3)).toBe(pricing.platformRevenue.toFixed(3));
+      expect(svcOrder.grossPartnerEarning).not.toBeNull();
+      expect(svcOrder.netPartnerEarning).not.toBeNull();
+      expect(svcOrder.grossPartnerEarning!.toFixed(3)).toBe(
+        d(svcOrder.netPartnerEarning!).plus(pricing.serviceFee).toFixed(3),
+      );
+
+      // 2. PARTNER confirmation with PERFORMANCE_LEVEL succeeds
+      const partnerConfirmedOrder = await createOrder(
+        orderInput({
+          confirmationMethod: "PARTNER",
+          confirmed: "on",
+          previewSnapshot: JSON.stringify(levelPreview),
+        }) as never,
+        { partnerId: partnerAId, actorId: partnerAUserId },
+      );
+      createdOrderIds.push(partnerConfirmedOrder.id);
+      expect(partnerConfirmedOrder.commissionSource).toBe("PERFORMANCE_LEVEL");
+      expect(partnerConfirmedOrder.confirmationFee.toFixed(3)).toBe("0.000");
+
+      // 3. Legitimately outdated Performance Level snapshot (null or wrong level ID) is rejected
+      const stalePreview = buildPreviewSnapshot({ performanceLevel: levelObj, overrideLevelId: null });
+      await expect(
+        createOrder(
+          orderInput({
+            confirmationMethod: "PLATFORM_SERVICE",
+            confirmed: undefined,
+            previewSnapshot: JSON.stringify(stalePreview),
+          }) as never,
+          { partnerId: partnerAId, actorId: partnerAUserId },
+        ),
+      ).rejects.toThrow(OrderError);
+
+      // 4. Changed financial configuration between Preview and Submit is rejected
+      const changedPricePreview = buildPreviewSnapshot({ performanceLevel: levelObj, sellingPrice: 65 });
+      await expect(
+        createOrder(
+          orderInput({
+            sellingPrice: 60,
+            confirmationMethod: "PLATFORM_SERVICE",
+            confirmed: undefined,
+            previewSnapshot: JSON.stringify(changedPricePreview),
+          }) as never,
+          { partnerId: partnerAId, actorId: partnerAUserId },
+        ),
+      ).rejects.toThrow(OrderError);
+
+      // 5. PARTNER_PRODUCT override
+      await prisma.partnerProduct.update({
+        where: { partnerId_productId: { partnerId: partnerAId, productId } },
+        data: { commissionType: "PERCENTAGE", commissionValue: 35 },
+      });
+      const ppPreview = buildPreviewSnapshot({
+        partnerProduct: { commissionType: "PERCENTAGE", commissionValue: 35 },
+        performanceLevel: levelObj,
+      });
+      const ppOrder = await createOrder(
+        orderInput({
+          confirmationMethod: "PLATFORM_SERVICE",
+          confirmed: undefined,
+          previewSnapshot: JSON.stringify(ppPreview),
+        }) as never,
+        { partnerId: partnerAId, actorId: partnerAUserId },
+      );
+      createdOrderIds.push(ppOrder.id);
+      expect(ppOrder.commissionSource).toBe("PARTNER_PRODUCT");
+
+      // 6. PARTNER override
+      await prisma.partnerProduct.update({
+        where: { partnerId_productId: { partnerId: partnerAId, productId } },
+        data: { commissionType: null, commissionValue: null },
+      });
+      await prisma.partner.update({
+        where: { id: partnerAId },
+        data: { defaultCommissionType: "PERCENTAGE", defaultCommissionValue: 45 },
+      });
+      const partnerOverridePreview = buildPreviewSnapshot({
+        partner: { commissionType: "PERCENTAGE", commissionValue: 45 },
+        performanceLevel: levelObj,
+      });
+      const partnerOrder = await createOrder(
+        orderInput({
+          confirmationMethod: "PLATFORM_SERVICE",
+          confirmed: undefined,
+          previewSnapshot: JSON.stringify(partnerOverridePreview),
+        }) as never,
+        { partnerId: partnerAId, actorId: partnerAUserId },
+      );
+      createdOrderIds.push(partnerOrder.id);
+      expect(partnerOrder.commissionSource).toBe("PARTNER");
+
+      // 7. GLOBAL fallback
+      await prisma.partner.update({
+        where: { id: partnerAId },
+        data: { defaultCommissionValue: null, performanceLevelId: null },
+      });
+      const globalPreview = buildPreviewSnapshot({});
+      const globalOrder = await createOrder(
+        orderInput({
+          confirmationMethod: "PLATFORM_SERVICE",
+          confirmed: undefined,
+          previewSnapshot: JSON.stringify(globalPreview),
+        }) as never,
+        { partnerId: partnerAId, actorId: partnerAUserId },
+      );
+      createdOrderIds.push(globalOrder.id);
+      expect(globalOrder.commissionSource).toBe("GLOBAL");
+    } finally {
+      if (createdOrderIds.length > 0) {
+        await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } });
+      }
+      await prisma.partnerProduct.update({
+        where: { partnerId_productId: { partnerId: partnerAId, productId } },
+        data: { commissionType: null, commissionValue: null },
+      });
+      await prisma.partner.update({
+        where: { id: partnerAId },
+        data: { defaultCommissionValue: null, performanceLevelId: prevLevelId },
+      });
+      await prisma.performanceLevel.delete({ where: { id: level.id } });
+    }
   });
 });
 

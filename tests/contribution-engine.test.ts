@@ -635,3 +635,149 @@ describe("P0 — Partner Earning Rounding Consistency (2-decimal business rules)
     expect(res.partnerEarning.plus(res.platformShare).toFixed(2)).toBe("25.00");
   });
 });
+
+describe("Performance Level & Commission Source Preview-to-Submit Integrity", () => {
+  it("passes verifyConfirmationIntegrity when preview carries performanceLevelId from resolveContributionRate", () => {
+    const rule = resolveContributionRate({
+      performanceLevel: {
+        id: "lvl_starter_1",
+        name: "Starter",
+        sharePercentage: 40,
+        isActive: true,
+      },
+      global: { commissionType: "PERCENTAGE", commissionValue: 30 },
+    });
+
+    // Simulate OrderForm preview using rule.performanceLevelId (fix)
+    const preview = calculateOrderContribution({
+      sellingPrice: 50,
+      isCustomSellingPrice: false,
+      quantity: 1,
+      purchaseCost: 20,
+      packagingCost: 1,
+      deliveryCost: 7,
+      discount: 0,
+      minContributionThreshold: 7,
+      rateRule: {
+        type: rule.type,
+        rate: new Decimal(Number(rule.rate)),
+        source: rule.source,
+        performanceLevelId: rule.performanceLevelId,
+        performanceLevelName: rule.performanceLevelName,
+      },
+    });
+
+    // Simulate backend createOrder recalculation
+    const backend = calculateOrderContribution({
+      sellingPrice: 50,
+      isCustomSellingPrice: false,
+      quantity: 1,
+      purchaseCost: 20,
+      packagingCost: 1,
+      deliveryCost: 7,
+      discount: 0,
+      minContributionThreshold: 7,
+      rateRule: rule,
+    });
+
+    const check = verifyConfirmationIntegrity(preview.snapshot, backend.snapshot);
+    expect(check.isIdentical).toBe(true);
+    expect(check.differences).toHaveLength(0);
+    expect(backend.snapshot.performanceLevelId).toBe("lvl_starter_1");
+    expect(backend.snapshot.commissionSource).toBe("PERFORMANCE_LEVEL");
+  });
+
+  it("still rejects when preview omits performanceLevelId (outdated/stale level) against active level", () => {
+    const backendRule = resolveContributionRate({
+      performanceLevel: {
+        id: "lvl_starter_1",
+        name: "Starter",
+        sharePercentage: 40,
+        isActive: true,
+      },
+      global: { commissionType: "PERCENTAGE", commissionValue: 30 },
+    });
+
+    const stalePreview = calculateOrderContribution({
+      sellingPrice: 50,
+      quantity: 1,
+      purchaseCost: 20,
+      packagingCost: 1,
+      deliveryCost: 7,
+      minContributionThreshold: 7,
+      rateRule: {
+        type: "PERCENTAGE",
+        rate: new Decimal(40),
+        source: "PERFORMANCE_LEVEL",
+        performanceLevelId: null,
+        performanceLevelName: "Starter",
+      },
+    });
+
+    const backend = calculateOrderContribution({
+      sellingPrice: 50,
+      quantity: 1,
+      purchaseCost: 20,
+      packagingCost: 1,
+      deliveryCost: 7,
+      minContributionThreshold: 7,
+      rateRule: backendRule,
+    });
+
+    const check = verifyConfirmationIntegrity(stalePreview.snapshot, backend.snapshot);
+    expect(check.isIdentical).toBe(false);
+    expect(check.differences.some((msg) => msg.includes("performanceLevelId"))).toBe(true);
+  });
+
+  it("passes verifyConfirmationIntegrity for PARTNER_PRODUCT, PARTNER, and GLOBAL sources", () => {
+    for (const sourceInput of [
+      {
+        label: "PARTNER_PRODUCT",
+        input: {
+          partnerProduct: { commissionType: "PERCENTAGE" as const, commissionValue: 35 },
+          performanceLevel: { id: "lvl_1", name: "Starter", sharePercentage: 40, isActive: true },
+          global: { commissionType: "PERCENTAGE" as const, commissionValue: 30 },
+        },
+      },
+      {
+        label: "PARTNER",
+        input: {
+          partner: { commissionType: "PERCENTAGE" as const, commissionValue: 45 },
+          performanceLevel: { id: "lvl_1", name: "Starter", sharePercentage: 40, isActive: true },
+          global: { commissionType: "PERCENTAGE" as const, commissionValue: 30 },
+        },
+      },
+      {
+        label: "GLOBAL",
+        input: {
+          global: { commissionType: "PERCENTAGE" as const, commissionValue: 30 },
+        },
+      },
+    ]) {
+      const rule = resolveContributionRate(sourceInput.input);
+      const preview = calculateOrderContribution({
+        sellingPrice: 50,
+        isCustomSellingPrice: false,
+        quantity: 1,
+        purchaseCost: 20,
+        packagingCost: 1,
+        deliveryCost: 7,
+        minContributionThreshold: 7,
+        rateRule: rule,
+      });
+      const backend = calculateOrderContribution({
+        sellingPrice: 50,
+        isCustomSellingPrice: false,
+        quantity: 1,
+        purchaseCost: 20,
+        packagingCost: 1,
+        deliveryCost: 7,
+        minContributionThreshold: 7,
+        rateRule: rule,
+      });
+      const check = verifyConfirmationIntegrity(preview.snapshot, backend.snapshot);
+      expect(check.isIdentical, sourceInput.label).toBe(true);
+      expect(backend.snapshot.commissionSource).toBe(sourceInput.label);
+    }
+  });
+});
