@@ -463,6 +463,62 @@ export async function assignProductWithTarget(
   };
 }
 
+/**
+ * Assign all eligible products (ACTIVE, OUT_OF_STOCK, INACTIVE) to a single partner
+ * in one action, skipping products that are already actively assigned.
+ */
+export async function assignAllProductsToPartner(
+  partnerId: string,
+  actorId: string,
+) {
+  const partner = await prisma.partner.findUnique({
+    where: { id: partnerId },
+    select: { id: true },
+  });
+  if (!partner) {
+    throw new Error("Partenaire introuvable.");
+  }
+
+  const products = await prisma.product.findMany({
+    where: { status: { in: ["ACTIVE", "OUT_OF_STOCK", "INACTIVE"] } },
+    select: { id: true },
+  });
+
+  if (products.length === 0) {
+    return { assignedCount: 0, alreadyAssignedCount: 0, totalEligible: 0 };
+  }
+
+  const existingActive = await prisma.partnerProduct.findMany({
+    where: {
+      partnerId,
+      productId: { in: products.map((p) => p.id) },
+      status: "ACTIVE",
+    },
+    select: { productId: true },
+  });
+  const alreadyAssignedSet = new Set(existingActive.map((e) => e.productId));
+  const toAssign = products.filter((p) => !alreadyAssignedSet.has(p.id));
+
+  for (const p of toAssign) {
+    await assignProductToPartner(
+      {
+        partnerId,
+        productId: p.id,
+        commissionType: null,
+        commissionValue: null,
+      },
+      actorId,
+      { allowCommission: false },
+    );
+  }
+
+  return {
+    assignedCount: toAssign.length,
+    alreadyAssignedCount: alreadyAssignedSet.size,
+    totalEligible: products.length,
+  };
+}
+
 export async function deactivateAssignment(
   partnerId: string,
   productId: string,

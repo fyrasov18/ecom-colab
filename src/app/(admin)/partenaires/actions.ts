@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/permissions";
 import { partnerStatusSchema } from "@/modules/partners/schemas";
 import {
   addSocialAccount,
+  assignAllProductsToPartner,
   assignProductToPartner,
   assignProductWithTarget,
   deactivateAssignment,
@@ -149,4 +150,45 @@ export async function removeAssignment(formData: FormData): Promise<void> {
   revalidatePath(`/partenaires/${partnerId}`);
   revalidatePath("/partenaires");
   revalidatePath("/catalogue");
+}
+
+/** Assign all eligible products to a single partner in one click. */
+export async function assignAllProductsAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+  const partnerId = str(formData.get("partnerId"));
+  if (!partnerId) {
+    return { ok: false, error: "Partenaire requis." };
+  }
+
+  try {
+    const result = await assignAllProductsToPartner(partnerId, user.id);
+    revalidatePath(`/partenaires/${partnerId}`);
+    revalidatePath("/partenaires");
+    revalidatePath("/produits");
+    revalidatePath("/catalogue");
+    revalidatePath("/dashboard");
+
+    if (result.totalEligible === 0) {
+      return { ok: true, message: "Aucun produit disponible à assigner." };
+    }
+    if (result.assignedCount === 0 && result.alreadyAssignedCount > 0) {
+      return {
+        ok: true,
+        message: "Tous les produits disponibles sont déjà assignés à ce partenaire.",
+      };
+    }
+
+    return {
+      ok: true,
+      message:
+        result.assignedCount === 1
+          ? "1 produit assigné avec succès."
+          : `${result.assignedCount} produits assignés avec succès.`,
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
 }

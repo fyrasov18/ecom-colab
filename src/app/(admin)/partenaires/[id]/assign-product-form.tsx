@@ -2,12 +2,16 @@
 
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
-import { UserPlus } from "lucide-react";
+import { Loader2, PackagePlus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { assignProduct, type ActionState } from "../actions";
+import {
+  assignAllProductsAction,
+  assignProduct,
+  type ActionState,
+} from "../actions";
 
 type ProductOption = { id: string; name: string };
 
@@ -23,11 +27,20 @@ export function AssignProductForm({
   canEditCommission: boolean;
 }) {
   const [state, formAction] = useActionState(assignProduct, initialState);
+  const [bulkState, bulkFormAction, bulkPending] = useActionState(
+    assignAllProductsAction,
+    initialState,
+  );
 
   useEffect(() => {
     if (state.ok && state.message) toast.success(state.message);
     if (!state.ok && state.error) toast.error(state.error);
   }, [state]);
+
+  useEffect(() => {
+    if (bulkState.ok && bulkState.message) toast.success(bulkState.message);
+    if (!bulkState.ok && bulkState.error) toast.error(bulkState.error);
+  }, [bulkState]);
 
   if (products.length === 0) {
     return (
@@ -38,7 +51,26 @@ export function AssignProductForm({
   }
 
   return (
-    <form action={formAction} className="flex flex-wrap items-end gap-3 rounded-lg border p-4">
+    <div className="space-y-3">
+      <form
+        action={bulkFormAction}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/30 p-3.5"
+      >
+        <input type="hidden" name="partnerId" value={partnerId} />
+        <div className="text-xs text-muted-foreground">
+          Assigner en un clic tous les produits disponibles ({products.length}) avec la règle de commission par défaut.
+        </div>
+        <Button type="submit" size="sm" disabled={bulkPending}>
+          {bulkPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <PackagePlus className="h-4 w-4" />
+          )}
+          Assigner tous les produits ({products.length})
+        </Button>
+      </form>
+
+      <form action={formAction} className="flex flex-wrap items-end gap-3 rounded-lg border p-4">
       <input type="hidden" name="partnerId" value={partnerId} />
       <div className="min-w-56 flex-1 space-y-1.5">
         <Label htmlFor="ap-product">Produit</Label>
@@ -68,6 +100,7 @@ export function AssignProductForm({
           La surcharge de commission nécessite un Super Admin.
         </p>
       )}
-    </form>
+      </form>
+    </div>
   );
 }
