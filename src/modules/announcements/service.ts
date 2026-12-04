@@ -480,6 +480,50 @@ export type PartnerPopupPayload = {
   announcementType?: AnnouncementType;
 };
 
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "P2002"
+  );
+}
+
+async function upsertPartnerPopupEventIdempotent(args: {
+  where: {
+    partnerId_type_eventKey: {
+      partnerId: string;
+      type: "WELCOME" | "ANNOUNCEMENT";
+      eventKey: string;
+    };
+  };
+  create: {
+    partnerId: string;
+    type: "WELCOME" | "ANNOUNCEMENT";
+    eventKey: string;
+    announcementId?: string;
+    title: string;
+    message: string;
+    buttonText?: string | null;
+    buttonUrl?: string | null;
+    imageUrl?: string | null;
+    metadata?: Record<string, unknown>;
+  };
+}) {
+  try {
+    return await prisma.partnerPopupEvent.upsert({
+      where: args.where,
+      update: {},
+      create: args.create as never,
+    });
+  } catch (err) {
+    if (isPrismaUniqueViolation(err)) {
+      return await prisma.partnerPopupEvent.findUnique({ where: args.where });
+    }
+    throw err;
+  }
+}
+
 /**
  * Evaluates in strict priority order whether a partner has a pending popup to see.
  * Priority 1: WELCOME (first login after active approval)
@@ -511,7 +555,10 @@ export async function getPendingPartnerPopup(
   // ── PRIORITY 1: WELCOME NOTIFICATION ──
   const welcomeSettings = await getWelcomeNotificationSettings();
   if (welcomeSettings.isEnabled) {
-    const existingWelcome = await prisma.partnerPopupEvent.findUnique({
+    const title = welcomeSettings.title.replace("{partnerName}", partnerName);
+    const message = welcomeSettings.message.replace("{partnerName}", partnerName);
+
+    const welcomeEvent = await upsertPartnerPopupEventIdempotent({
       where: {
         partnerId_type_eventKey: {
           partnerId,
@@ -519,57 +566,36 @@ export async function getPendingPartnerPopup(
           eventKey: "WELCOME",
         },
       },
-    });
-
-    if (!existingWelcome) {
-      // First time partner logs in as ACTIVE -> Create popup event
-      const title = welcomeSettings.title.replace("{partnerName}", partnerName);
-      const message = welcomeSettings.message.replace("{partnerName}", partnerName);
-
-      const created = await prisma.partnerPopupEvent.create({
-        data: {
-          partnerId,
-          type: "WELCOME",
-          eventKey: "WELCOME",
-          title,
-          message,
-          buttonText: welcomeSettings.buttonText,
-          buttonUrl: welcomeSettings.buttonUrl,
-          imageUrl: welcomeSettings.imageUrl || null,
-          metadata: {
-            bannerText: welcomeSettings.bannerText,
-          },
-        },
-      });
-
-      return {
-        id: created.id,
+      create: {
+        partnerId,
         type: "WELCOME",
+        eventKey: "WELCOME",
         title,
         message,
         buttonText: welcomeSettings.buttonText,
         buttonUrl: welcomeSettings.buttonUrl,
-        badgeText: welcomeSettings.badgeText,
         imageUrl: welcomeSettings.imageUrl || null,
-        themeColor: welcomeSettings.themeColor,
         metadata: {
           bannerText: welcomeSettings.bannerText,
         },
-      };
-    } else if (existingWelcome.dismissedAt === null && existingWelcome.displayedAt === null) {
-      // Not yet displayed or dismissed
+      },
+    });
+
+    if (welcomeEvent && welcomeEvent.dismissedAt === null && welcomeEvent.displayedAt === null) {
       return {
-        id: existingWelcome.id,
+        id: welcomeEvent.id,
         type: "WELCOME",
-        title: existingWelcome.title || welcomeSettings.title.replace("{partnerName}", partnerName),
-        message: existingWelcome.message || welcomeSettings.message.replace("{partnerName}", partnerName),
-        buttonText: existingWelcome.buttonText || welcomeSettings.buttonText,
-        buttonUrl: existingWelcome.buttonUrl || welcomeSettings.buttonUrl,
+        title: welcomeEvent.title || title,
+        message: welcomeEvent.message || message,
+        buttonText: welcomeEvent.buttonText || welcomeSettings.buttonText,
+        buttonUrl: welcomeEvent.buttonUrl || welcomeSettings.buttonUrl,
         badgeText: welcomeSettings.badgeText,
-        imageUrl: welcomeSettings.imageUrl || existingWelcome.imageUrl || null,
+        imageUrl: welcomeSettings.imageUrl || welcomeEvent.imageUrl || null,
         themeColor: welcomeSettings.themeColor,
         metadata: {
-          bannerText: ((existingWelcome.metadata as Record<string, unknown>)?.bannerText as string) || welcomeSettings.bannerText,
+          bannerText:
+            ((welcomeEvent.metadata as Record<string, unknown>)?.bannerText as string) ||
+            welcomeSettings.bannerText,
         },
       };
     }
@@ -672,8 +698,8 @@ export async function getPendingPartnerPopup(
 
     if (!matchesAudience) continue;
 
-    // Check or create delivery record
-    let popup = await prisma.partnerPopupEvent.findUnique({
+    // Check or create delivery record idempotently
+    const popup = await upsertPartnerPopupEventIdempotent({
       where: {
         partnerId_type_eventKey: {
           partnerId,
@@ -681,25 +707,20 @@ export async function getPendingPartnerPopup(
           eventKey: announcement.id,
         },
       },
+      create: {
+        partnerId,
+        type: "ANNOUNCEMENT",
+        eventKey: announcement.id,
+        announcementId: announcement.id,
+        title: announcement.title,
+        message: announcement.content,
+        buttonText: announcement.buttonText,
+        buttonUrl: announcement.buttonUrl,
+        imageUrl: announcement.imageUrl,
+      },
     });
 
-    if (!popup) {
-      popup = await prisma.partnerPopupEvent.create({
-        data: {
-          partnerId,
-          type: "ANNOUNCEMENT",
-          eventKey: announcement.id,
-          announcementId: announcement.id,
-          title: announcement.title,
-          message: announcement.content,
-          buttonText: announcement.buttonText,
-          buttonUrl: announcement.buttonUrl,
-          imageUrl: announcement.imageUrl,
-        },
-      });
-    }
-
-    if (popup.dismissedAt === null && popup.displayedAt === null) {
+    if (popup && popup.dismissedAt === null && popup.displayedAt === null) {
       return {
         id: popup.id,
         type: "ANNOUNCEMENT",
