@@ -14,7 +14,10 @@ export default async function PartnerLayout({
   const user = await requireSession(["PARTNER"]);
   const [unreadCount, pendingPopup, branding] = await Promise.all([
     countUnread(user.id),
-    getPendingPartnerPopup(user.partnerId!, user),
+    getPendingPartnerPopup(user.partnerId!, user).catch((err) => {
+      console.error("[PartnerLayout] getPendingPartnerPopup failed:", err);
+      return null;
+    }),
     resolveBrandingContext({ scope: "partenaire", partnerId: user.partnerId }),
   ]);
 

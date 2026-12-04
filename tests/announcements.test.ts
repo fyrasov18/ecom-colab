@@ -14,7 +14,7 @@ import {
 } from "@/modules/announcements/service";
 import { confirmPartnerPromotion } from "@/modules/referrals/levels";
 import { prisma } from "@/lib/prisma";
-import type { Partner, PartnerPopupEvent, Notification } from "@prisma/client";
+import type { Announcement, Partner, PartnerPopupEvent, Notification } from "@prisma/client";
 
 describe("Announcements & Popups Schemas", () => {
   it("validates welcome settings schema with default fallback", () => {
@@ -71,10 +71,8 @@ describe("Welcome Notification — First Login & Idempotency", () => {
 
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
-    // No popup recorded yet
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue(null);
-
-    const createSpy = vi.spyOn(prisma.partnerPopupEvent, "create").mockResolvedValue({
+    // Upsert idempotently creates the welcome popup event
+    const upsertSpy = vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "popup-welcome-1",
       partnerId: "partner-1",
       type: "WELCOME",
@@ -97,9 +95,17 @@ describe("Welcome Notification — First Login & Idempotency", () => {
     expect(popup).not.toBeNull();
     expect(popup?.type).toBe("WELCOME");
     expect(popup?.title).toContain("Sami Ben Salah");
-    expect(createSpy).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        where: {
+          partnerId_type_eventKey: {
+            partnerId: "partner-1",
+            type: "WELCOME",
+            eventKey: "WELCOME",
+          },
+        },
+        update: {},
+        create: expect.objectContaining({
           partnerId: "partner-1",
           type: "WELCOME",
           eventKey: "WELCOME",
@@ -120,11 +126,12 @@ describe("Welcome Notification — First Login & Idempotency", () => {
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
     // Welcome popup exists and was dismissed
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "popup-welcome-1",
       partnerId: "partner-1",
       type: "WELCOME",
       eventKey: "WELCOME",
+      displayedAt: null,
       dismissedAt: new Date(),
     } as unknown as PartnerPopupEvent);
 
@@ -199,8 +206,9 @@ describe("Level Up Notification — Confirmation, Calculations & Idempotency", (
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
     // Welcome already dismissed
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "welcome-1",
+      displayedAt: null,
       dismissedAt: new Date(),
     } as unknown as PartnerPopupEvent);
 
@@ -245,8 +253,9 @@ describe("Manual Announcements & Interaction Telemetry", () => {
     } as unknown as Partner);
 
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "welcome-dismissed",
+      displayedAt: null,
       dismissedAt: new Date(),
     } as unknown as PartnerPopupEvent);
     vi.spyOn(prisma.partnerPopupEvent, "findFirst").mockResolvedValue(null);
@@ -316,7 +325,7 @@ describe("Popup Non-Repeating & Persistence Verification", () => {
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
     // Welcome popup exists and was already displayed, but not dismissed
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "popup-welcome-1",
       partnerId: "partner-1",
       type: "WELCOME",
@@ -344,8 +353,9 @@ describe("Popup Non-Repeating & Persistence Verification", () => {
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
     // Welcome dismissed
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
       id: "welcome-1",
+      displayedAt: null,
       dismissedAt: new Date(),
     } as unknown as PartnerPopupEvent);
 
@@ -380,14 +390,26 @@ describe("Popup Non-Repeating & Persistence Verification", () => {
 
     vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
-    // Welcome already dismissed
-    vi.spyOn(prisma.partnerPopupEvent, "findUnique")
+    // Welcome already dismissed, then new announcement upserted
+    vi.spyOn(prisma.partnerPopupEvent, "upsert")
       .mockResolvedValueOnce({
         id: "welcome-1",
+        displayedAt: null,
         dismissedAt: new Date(),
       } as unknown as PartnerPopupEvent)
-      // New announcement has no popup delivery event yet
-      .mockResolvedValueOnce(null);
+      .mockResolvedValueOnce({
+        id: "popup-ann-new-1",
+        partnerId: "partner-1",
+        type: "ANNOUNCEMENT",
+        eventKey: "ann-new-1",
+        title: "Nouvelle Annonce Importante",
+        message: "Contenu de la nouvelle annonce",
+        buttonText: "Voir",
+        buttonUrl: "/info",
+        imageUrl: null,
+        dismissedAt: null,
+        displayedAt: null,
+      } as unknown as PartnerPopupEvent);
 
     vi.spyOn(prisma.partnerPopupEvent, "findFirst").mockResolvedValue(null);
 
@@ -404,24 +426,94 @@ describe("Popup Non-Repeating & Persistence Verification", () => {
       } as unknown as any,
     ]);
 
-    vi.spyOn(prisma.partnerPopupEvent, "create").mockResolvedValue({
-      id: "popup-ann-new-1",
-      partnerId: "partner-1",
-      type: "ANNOUNCEMENT",
-      eventKey: "ann-new-1",
-      title: "Nouvelle Annonce Importante",
-      message: "Contenu de la nouvelle annonce",
-      buttonText: "Voir",
-      buttonUrl: "/info",
-      imageUrl: null,
-      dismissedAt: null,
-      displayedAt: null,
-    } as unknown as PartnerPopupEvent);
-
     const popup = await getPendingPartnerPopup("partner-1", { firstName: "Sami" });
     expect(popup).not.toBeNull();
     expect(popup?.id).toBe("popup-ann-new-1");
     expect(popup?.title).toBe("Nouvelle Annonce Importante");
+  });
+
+  it("handles concurrent getPendingPartnerPopup calls without throwing and creates only one PartnerPopupEvent row", async () => {
+    vi.spyOn(prisma.partner, "findUnique").mockResolvedValue({
+      id: "partner-concurrent-1",
+      displayName: "Sami",
+      status: "ACTIVE",
+      notes: null,
+      userId: "user-1",
+    } as unknown as Partner);
+
+    // Welcome disabled so both calls proceed directly to the published ACTIVE_ONLY announcement
+    vi.spyOn(prisma.systemSetting, "findUnique").mockImplementation(((args: { where: { key: string } }) => {
+      if (args.where.key === "announcements.welcome_settings") {
+        return Promise.resolve({
+          id: "setting-welcome",
+          key: "announcements.welcome_settings",
+          value: { isEnabled: false },
+        });
+      }
+      return Promise.resolve(null);
+    }) as never);
+
+    vi.spyOn(prisma.partnerPopupEvent, "findFirst").mockResolvedValue(null);
+
+    vi.spyOn(prisma.announcement, "findMany").mockResolvedValue([
+      {
+        id: "ann-active-only-1",
+        title: "Annonce Importante",
+        content: "Contenu de l'annonce plein écran",
+        type: "INFO",
+        targetAudience: "ACTIVE_ONLY",
+        status: "PUBLISHED",
+        isFullScreen: true,
+        buttonText: "Voir",
+        buttonUrl: "/mes-notifications",
+        imageUrl: null,
+      } as unknown as Announcement,
+    ]);
+
+    const rows = new Map<string, PartnerPopupEvent>();
+    vi.spyOn(prisma.partnerPopupEvent, "upsert").mockImplementation((async (args: {
+      where: { partnerId_type_eventKey: { partnerId: string; type: string; eventKey: string } };
+      create: Record<string, unknown>;
+    }) => {
+      const k = args.where.partnerId_type_eventKey;
+      const key = `${k.partnerId}:${k.type}:${k.eventKey}`;
+      // Yield a microtask so both concurrent calls overlap before upsert resolves
+      await Promise.resolve();
+      const existing = rows.get(key);
+      if (existing) return existing;
+      const created = {
+        id: `popup-${rows.size + 1}`,
+        partnerId: k.partnerId,
+        type: k.type,
+        eventKey: k.eventKey,
+        announcementId: args.create.announcementId ?? null,
+        title: args.create.title,
+        message: args.create.message,
+        buttonText: args.create.buttonText ?? null,
+        buttonUrl: args.create.buttonUrl ?? null,
+        imageUrl: args.create.imageUrl ?? null,
+        metadata: null,
+        displayedAt: null,
+        dismissedAt: null,
+        clickedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as unknown as PartnerPopupEvent;
+      rows.set(key, created);
+      return created;
+    }) as never);
+
+    const [first, second] = await Promise.all([
+      getPendingPartnerPopup("partner-concurrent-1", { firstName: "Sami" }),
+      getPendingPartnerPopup("partner-concurrent-1", { firstName: "Sami" }),
+    ]);
+
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(first?.type).toBe("ANNOUNCEMENT");
+    expect(second?.type).toBe("ANNOUNCEMENT");
+    expect(first?.id).toBe(second?.id);
+    expect(rows.size).toBe(1);
   });
 });
 
