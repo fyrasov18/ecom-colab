@@ -30,9 +30,9 @@ export function FloatingChatWidget() {
 
     let cancelled = false;
     async function refreshUnread() {
-      if (document.visibilityState !== "visible") return;
+      if (document.hidden || document.visibilityState !== "visible") return;
       try {
-        const res = await fetch("/api/chat/conversations?summary=1", { cache: "no-store" });
+        const res = await fetch("/api/chat/unread-count", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && typeof data.totalUnread === "number") {
@@ -44,7 +44,7 @@ export function FloatingChatWidget() {
     }
 
     refreshUnread();
-    const timer = setInterval(refreshUnread, 25000);
+    const timer = setInterval(refreshUnread, 45_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
