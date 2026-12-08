@@ -220,6 +220,7 @@ export function ProductImageLightbox({
                   alt={currentImage.title || product.name}
                   width={1000}
                   height={1000}
+                  unoptimized
                   sizes="(max-width: 768px) 95vw, 800px"
                   className="max-h-[70vh] sm:max-h-[72vh] max-w-full w-auto h-auto object-contain rounded-xl drop-shadow-2xl transition-transform duration-200"
                 />
@@ -268,6 +269,7 @@ export function ProductImageLightbox({
                         src={img.url}
                         alt={img.title || `Miniature ${idx + 1}`}
                         fill
+                        unoptimized
                         sizes="56px"
                         className="object-contain p-1"
                       />

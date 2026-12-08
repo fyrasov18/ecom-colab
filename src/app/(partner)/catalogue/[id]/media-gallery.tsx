@@ -68,6 +68,7 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                         src={derived.thumbUrl}
                         alt={item.title ?? "Visuel produit"}
                         fill
+                        unoptimized
                         sizes="(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 240px"
                         loading="lazy"
                         decoding="async"
@@ -146,6 +147,7 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                         src={derived.thumbUrl}
                         alt={item.title ?? "Aperçu vidéo"}
                         fill
+                        unoptimized
                         sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 320px"
                         loading="lazy"
                         decoding="async"

@@ -191,6 +191,7 @@ export function AnimatedProductGallery({
             src={currentImage.url}
             alt={currentImage.title || `${productName} - ${activeIndex + 1}`}
             fill
+            unoptimized
             sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 320px"
             className="object-contain p-3 sm:p-4 drop-shadow-sm transition-transform duration-300 ease-out group-hover:scale-105"
             loading="lazy"
