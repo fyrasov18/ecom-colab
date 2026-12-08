@@ -5,7 +5,7 @@ import { requireSession } from "@/lib/rbac";
 import { hasPermission } from "@/lib/permissions";
 import { listFinanceSettings } from "@/modules/settings/service";
 import { getServerLocale } from "@/lib/i18n/server";
-import { getDictionary } from "@/lib/i18n";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { SettlementRulesForm } from "./settlement-form";
 
 export const metadata: Metadata = { title: "Règles de Settlement" };

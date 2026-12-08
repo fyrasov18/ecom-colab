@@ -1,4 +1,5 @@
 export * from "./types";
 export * from "./context";
 export * from "./actions";
-export * from "./dictionaries";
+export { translateKey } from "./translate";
+export type { TranslationDictionary } from "./dictionaries/fr";

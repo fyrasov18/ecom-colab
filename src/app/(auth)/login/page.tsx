@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { LoginForm, type DevAccount } from "./login-form";
 import { AuthSplitShell } from "@/components/auth/auth-split-shell";
 import { getAuthPagesDesign, getDeliveryPartnersConfig, getPlatformBranding } from "@/modules/branding/service";
+import type { AuthPagesDesign } from "@/modules/branding/defaults";
+import { getServerLocale } from "@/lib/i18n/server";
 
 export const metadata: Metadata = { title: "Connexion" };
 
@@ -16,16 +18,24 @@ function devAccounts(): DevAccount[] | undefined {
 }
 
 export default async function LoginPage() {
-  const [authDesign, platformBranding, deliveryPartnersConfig] = await Promise.all([
+  const [authDesign, platformBranding, deliveryPartnersConfig, locale] = await Promise.all([
     getAuthPagesDesign(),
     getPlatformBranding(),
     getDeliveryPartnersConfig(),
+    getServerLocale(),
   ]);
+
+  const localizedAuthDesign: AuthPagesDesign = {
+    ...authDesign,
+    content: {
+      [locale]: authDesign.content[locale],
+    } as AuthPagesDesign["content"],
+  };
 
   return (
     <AuthSplitShell
       pageType="login"
-      authDesign={authDesign}
+      authDesign={localizedAuthDesign}
       deliveryPartnersConfig={deliveryPartnersConfig}
       branding={{
         name: platformBranding.platformName,
@@ -44,7 +54,7 @@ export default async function LoginPage() {
     >
       <div className="animate-fade-up w-full">
         <Suspense>
-          <LoginForm devAccounts={devAccounts()} authDesign={authDesign} />
+          <LoginForm devAccounts={devAccounts()} authDesign={localizedAuthDesign} />
         </Suspense>
       </div>
     </AuthSplitShell>

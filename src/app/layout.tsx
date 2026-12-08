@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import { getDashboardDesign } from "@/modules/branding/service";
 import { ThemeInjector } from "@/components/brand/theme-injector";
 import { getServerLocale } from "@/lib/i18n/server";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { I18nProvider, isRTL } from "@/lib/i18n";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default async function RootLayout({
     getDashboardDesign(),
     getServerLocale(),
   ]);
+  const initialDict = getDictionary(locale);
 
   const initialDir = isRTL(locale) ? "rtl" : "ltr";
 
@@ -77,7 +79,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen font-sans">
-        <I18nProvider initialLocale={locale}>
+        <I18nProvider initialLocale={locale} initialDict={initialDict}>
           {children}
           <Toaster richColors closeButton />
         </I18nProvider>
