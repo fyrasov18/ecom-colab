@@ -67,6 +67,8 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                       <img
                         src={derived.previewUrl}
                         alt={item.title ?? "Visuel produit"}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = "none";
@@ -142,6 +144,8 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                       <img
                         src={derived.previewUrl}
                         alt={item.title ?? "Aperçu vidéo"}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover opacity-80 transition group-hover:scale-105 group-hover:opacity-90"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = "none";

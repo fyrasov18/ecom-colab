@@ -62,7 +62,10 @@ export async function listAssignedProducts(
         include: {
           categoryRef: true,
           media: { orderBy: { sortOrder: "asc" } },
-          marketingAssets: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
+          marketingAssets: {
+            select: { id: true, kind: true, title: true },
+            orderBy: [{ kind: "asc" }, { sortOrder: "asc" }],
+          },
         },
       },
     },

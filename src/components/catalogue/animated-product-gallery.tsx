@@ -48,22 +48,6 @@ export function AnimatedProductGallery({
   const hasMultiple = images.length > 1;
   const currentImage = images[activeIndex] ?? images[0];
 
-  // Preload adjacent images (next and previous) to prevent white flash
-  useEffect(() => {
-    if (images.length <= 1) return;
-
-    const nextIndex = (activeIndex + 1) % images.length;
-    const prevIndex = (activeIndex - 1 + images.length) % images.length;
-
-    [nextIndex, prevIndex].forEach((idx) => {
-      const imgObj = images[idx];
-      if (imgObj?.url && !failedImageUrls.has(imgObj.url)) {
-        const preloadImg = new Image();
-        preloadImg.src = imgObj.url;
-      }
-    });
-  }, [activeIndex, images, failedImageUrls]);
-
   // Navigate Next
   const handleNext = useCallback(
     (e?: React.MouseEvent) => {
@@ -185,6 +169,7 @@ export function AnimatedProductGallery({
             alt={currentImage.title || `${productName} - ${activeIndex + 1}`}
             className="max-h-full max-w-full h-auto w-auto object-contain drop-shadow-sm transition-transform duration-300 ease-out group-hover:scale-105"
             loading="lazy"
+            decoding="async"
             onError={() => handleImageError(currentImage.url)}
           />
         </div>
