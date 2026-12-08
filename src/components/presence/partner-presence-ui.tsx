@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { Users } from "lucide-react";
@@ -11,6 +11,67 @@ import type {
 } from "@/modules/presence/schemas";
 
 const POLL_INTERVAL_MS = 30_000;
+
+/* Shared module-level store so N mounted badges/cards share 1 poller & 1 request. */
+let sharedPresence: PartnersPresenceResponse | null = null;
+let sharedInterval: ReturnType<typeof setInterval> | null = null;
+let sharedInitialTimer: ReturnType<typeof setTimeout> | null = null;
+let inflightFetch: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function notifyListeners() {
+  for (const listener of listeners) listener();
+}
+
+async function fetchSharedPresence() {
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  if (inflightFetch) return inflightFetch;
+
+  inflightFetch = (async () => {
+    try {
+      const res = await fetch("/api/presence/partners", { cache: "no-store" });
+      if (!res.ok) return;
+      sharedPresence = (await res.json()) as PartnersPresenceResponse;
+      notifyListeners();
+    } catch {
+      // Ignore transient polling errors
+    } finally {
+      inflightFetch = null;
+    }
+  })();
+
+  return inflightFetch;
+}
+
+function subscribePresence(listener: () => void) {
+  listeners.add(listener);
+  if (listeners.size === 1) {
+    sharedInitialTimer = setTimeout(() => {
+      void fetchSharedPresence();
+    }, 0);
+    sharedInterval = setInterval(() => {
+      void fetchSharedPresence();
+    }, POLL_INTERVAL_MS);
+  }
+
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      if (sharedInitialTimer) {
+        clearTimeout(sharedInitialTimer);
+        sharedInitialTimer = null;
+      }
+      if (sharedInterval) {
+        clearInterval(sharedInterval);
+        sharedInterval = null;
+      }
+    }
+  };
+}
+
+function getPresenceSnapshot() {
+  return sharedPresence;
+}
 
 export function formatPresenceLabel(
   status: "online" | "offline",
@@ -25,39 +86,19 @@ export function formatPresenceLabel(
 }
 
 function usePartnersPresencePolling(initialData?: PartnersPresenceResponse | null) {
-  const [data, setData] = useState<PartnersPresenceResponse | null>(initialData ?? null);
-
   useEffect(() => {
-    let cancelled = false;
-
-    async function fetchPresence() {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const res = await fetch("/api/presence/partners", { cache: "no-store" });
-        if (!res.ok) return;
-        const json = (await res.json()) as PartnersPresenceResponse;
-        if (!cancelled) setData(json);
-      } catch {
-        // Ignore transient polling errors
-      }
+    if (initialData && !sharedPresence) {
+      sharedPresence = initialData;
+      notifyListeners();
     }
+  }, [initialData]);
 
-    const initialTimer = setTimeout(() => {
-      void fetchPresence();
-    }, 0);
-
-    const interval = setInterval(() => {
-      void fetchPresence();
-    }, POLL_INTERVAL_MS);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(initialTimer);
-      clearInterval(interval);
-    };
-  }, []);
-
-  return data;
+  const live = useSyncExternalStore(
+    subscribePresence,
+    getPresenceSnapshot,
+    () => initialData ?? null,
+  );
+  return live ?? initialData ?? null;
 }
 
 export function PartnerPresenceSummaryCard({
