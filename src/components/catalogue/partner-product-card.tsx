@@ -66,11 +66,18 @@ export function PartnerProductCard({ product }: PartnerProductCardProps) {
   // Extract non-video images
   const imageMedia = product.media.filter((m) => m.type !== "VIDEO");
 
-  // Derive Google Drive preview URLs for all images
+  // Derive Google Drive URLs: w480 thumbnails for cards, w1000 for lightbox
+  const galleryImages: LightboxImage[] = [];
   const lightboxImages: LightboxImage[] = [];
   for (const m of imageMedia) {
     const derived = deriveGoogleDriveUrls(m.googleDriveUrl);
     if (derived) {
+      galleryImages.push({
+        id: m.id,
+        url: derived.thumbUrl,
+        title: m.title,
+        type: m.type,
+      });
       lightboxImages.push({
         id: m.id,
         url: derived.previewUrl,
@@ -126,7 +133,7 @@ export function PartnerProductCard({ product }: PartnerProductCardProps) {
         <div>
           {/* ── 1. Animated Image Gallery — Smooth transitions, dots, arrows & swipe ── */}
           <AnimatedProductGallery
-            images={lightboxImages}
+            images={galleryImages}
             productName={product.name}
             onOpenLightbox={(index) => {
               setSelectedImageIndex(index);

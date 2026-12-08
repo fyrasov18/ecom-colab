@@ -16,6 +16,7 @@ const STRICT_DRIVE_ID_REGEX = /^[a-zA-Z0-9_-]{20,}$/;
 export interface GoogleDriveMediaUrls {
   fileId: string;
   previewUrl: string;
+  thumbUrl: string;
   embedUrl: string;
   downloadUrl: string;
   normalizedViewUrl: string;
@@ -79,6 +80,8 @@ export function deriveGoogleDriveUrls(inputUrl: string): GoogleDriveMediaUrls | 
     fileId,
     // Direct preview/thumbnail link (works for images and video thumbnails)
     previewUrl: `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`,
+    // Smaller thumbnail for catalogue/list cards
+    thumbUrl: `https://drive.google.com/thumbnail?id=${fileId}&sz=w480`,
     // Embed URL for iframe preview (responsive player for videos and document/image viewer)
     embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
     // Direct 1-click download link

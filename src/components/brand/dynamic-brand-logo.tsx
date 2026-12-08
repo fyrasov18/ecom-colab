@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { EcomPartnerLogo } from "./logo";
@@ -89,14 +90,16 @@ export function DynamicBrandLogo({
       )}
       {...props}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <Image
         src={targetLogoUrl}
         alt={brandName}
+        width={actualVariant === "mark" ? 36 : 160}
+        height={actualVariant === "mark" ? 36 : 32}
+        unoptimized={targetLogoUrl.endsWith(".svg") || targetLogoUrl.startsWith("/api/blob/")}
         onError={() => setFailedUrl(targetLogoUrl)}
         className={cn(
           "object-contain shrink-0 transition-opacity",
-          actualVariant === "mark" ? "h-9 w-9 rounded-md" : "h-8 max-w-[160px]"
+          actualVariant === "mark" ? "h-9 w-9 rounded-md" : "h-8 w-auto max-w-[160px]"
         )}
       />
 
