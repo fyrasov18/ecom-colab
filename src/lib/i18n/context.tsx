@@ -224,7 +224,7 @@ export function useI18n(): I18nContextValue {
   const ctx = useContext(I18nContext);
   if (!ctx) {
     // Provide a resilient fallback if rendered outside provider (e.g. testing)
-    const fallbackDict = getDictionary(DEFAULT_LOCALE);
+    const fallbackDict = {} as TranslationDictionary;
     return {
       locale: DEFAULT_LOCALE,
       setLocale: () => {},
