@@ -2,6 +2,14 @@
   "name": "e-com-colab",
   "version": "0.1.0",
   "private": true,
+  "browserslist": [
+    "Chrome >= 100",
+    "Edge >= 100",
+    "Firefox >= 100",
+    "Safari >= 15.4",
+    "ChromeAndroid >= 100",
+    "iOS >= 15.4"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
