@@ -13,8 +13,9 @@ import {
 import { requireSession } from "@/lib/rbac";
 import {
   getPartnerCatalogueStats,
-  listAssignedProducts,
+  listAssignedProductsPage,
 } from "@/modules/products/partner-catalogue";
+import { Pagination } from "@/components/ui/pagination";
 import { formatPrice } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,6 +33,7 @@ type SearchParams = Promise<{
   category?: string;
   badge?: "WINNING" | "NEW" | "RECOMMENDED";
   q?: string;
+  page?: string;
 }>;
 
 export default async function CataloguePage({
@@ -51,13 +53,15 @@ export default async function CataloguePage({
   const categoryId = params.category?.trim();
   const badge = params.badge;
   const search = params.q?.trim();
+  const page = Math.max(1, Number(params.page) || 1);
 
-  const [stats, assignments] = await Promise.all([
+  const [stats, { items: assignments, totalPages }] = await Promise.all([
     getPartnerCatalogueStats(user.partnerId!),
-    listAssignedProducts(user.partnerId!, {
+    listAssignedProductsPage(user.partnerId!, {
       categoryId: categoryId || undefined,
       badge: badge || undefined,
       search: search || undefined,
+      page,
     }),
   ]);
 
@@ -261,6 +265,12 @@ export default async function CataloguePage({
               }}
             />
           ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="pt-2">
+          <Pagination page={page} totalPages={totalPages} searchParams={params} />
         </div>
       )}
     </div>
