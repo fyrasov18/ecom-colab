@@ -372,7 +372,13 @@ describe("Delivery Partners Service Layer", () => {
     });
 
     const added = await addDeliveryPartner(
-      { name: "Second Carrier", isActive: true },
+      {
+        name: "Second Carrier",
+        logoUrl: null,
+        websiteUrl: null,
+        displayOrder: 1,
+        isActive: true,
+      },
       "admin-actor-1",
       mockPrisma as unknown as PrismaClient,
     );
