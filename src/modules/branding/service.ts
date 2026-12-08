@@ -1,4 +1,5 @@
-import { revalidatePath, revalidateTag } from "next/cache";
+import { cache } from "react";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
@@ -28,10 +29,7 @@ import {
 
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
-/**
- * Reads platform branding settings from SystemSetting with fallback to compile-time defaults.
- */
-export async function getPlatformBranding(db: DbClient = prisma): Promise<PlatformBranding> {
+async function fetchPlatformBranding(db: DbClient): Promise<PlatformBranding> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.PLATFORM_BRANDING },
   });
@@ -52,10 +50,25 @@ export async function getPlatformBranding(db: DbClient = prisma): Promise<Platfo
   };
 }
 
+const getCachedPlatformBranding = cache(
+  unstable_cache(
+    () => fetchPlatformBranding(prisma),
+    ["platform-branding"],
+    { tags: ["platform-branding"], revalidate: 3600 },
+  ),
+);
+
 /**
- * Reads dashboard design configuration (colors, radius, sidebar) with fallback to defaults.
+ * Reads platform branding settings from SystemSetting with fallback to compile-time defaults.
  */
-export async function getDashboardDesign(db: DbClient = prisma): Promise<DashboardDesign> {
+export async function getPlatformBranding(db: DbClient = prisma): Promise<PlatformBranding> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchPlatformBranding(db);
+  }
+  return getCachedPlatformBranding();
+}
+
+async function fetchDashboardDesign(db: DbClient): Promise<DashboardDesign> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.DASHBOARD_DESIGN },
   });
@@ -77,6 +90,24 @@ export async function getDashboardDesign(db: DbClient = prisma): Promise<Dashboa
       ? val.themeMode
       : DEFAULT_DASHBOARD_DESIGN.themeMode,
   };
+}
+
+const getCachedDashboardDesign = cache(
+  unstable_cache(
+    () => fetchDashboardDesign(prisma),
+    ["dashboard-design"],
+    { tags: ["dashboard-design"], revalidate: 3600 },
+  ),
+);
+
+/**
+ * Reads dashboard design configuration (colors, radius, sidebar) with fallback to defaults.
+ */
+export async function getDashboardDesign(db: DbClient = prisma): Promise<DashboardDesign> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchDashboardDesign(db);
+  }
+  return getCachedDashboardDesign();
 }
 
 /**
@@ -227,10 +258,7 @@ export async function resetDashboardDesign(actorId: string, db: DbClient = prism
   return DEFAULT_DASHBOARD_DESIGN;
 }
 
-/**
- * Reads authentication pages design settings with fallback to compile-time defaults.
- */
-export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPagesDesign> {
+async function fetchAuthPagesDesign(db: DbClient): Promise<AuthPagesDesign> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.AUTH_DESIGN },
   });
@@ -245,6 +273,24 @@ export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPag
   }
 
   return DEFAULT_AUTH_PAGES_DESIGN;
+}
+
+const getCachedAuthPagesDesign = cache(
+  unstable_cache(
+    () => fetchAuthPagesDesign(prisma),
+    ["auth-pages-design"],
+    { tags: ["auth-pages-design"], revalidate: 3600 },
+  ),
+);
+
+/**
+ * Reads authentication pages design settings with fallback to compile-time defaults.
+ */
+export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPagesDesign> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchAuthPagesDesign(db);
+  }
+  return getCachedAuthPagesDesign();
 }
 
 /**

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { cache } from "react";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
@@ -19,13 +21,17 @@ import { deleteLogoUpload } from "./storage";
 
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
-/**
- * Retrieves the delivery partners section configuration and all registered partner entries.
- * Returns default configuration if not configured in the database.
- */
-export async function getDeliveryPartnersConfig(
-  db: DbClient = prisma,
-): Promise<DeliveryPartnersConfig> {
+function revalidateDeliveryPartnersCache() {
+  try {
+    revalidateTag("delivery-partners-config", "max");
+    revalidatePath("/login");
+    revalidatePath("/register");
+  } catch {
+    // Revalidation is a no-op outside Next request context
+  }
+}
+
+async function fetchDeliveryPartnersConfig(db: DbClient): Promise<DeliveryPartnersConfig> {
   const row = await db.systemSetting.findUnique({
     where: { key: SETTING_KEYS.DELIVERY_PARTNERS },
     select: { value: true },
@@ -41,6 +47,27 @@ export async function getDeliveryPartnersConfig(
     console.warn("[delivery-partners] Configuration parsing failed, falling back to defaults:", err);
     return DEFAULT_DELIVERY_PARTNERS_CONFIG;
   }
+}
+
+const getCachedDeliveryPartnersConfig = cache(
+  unstable_cache(
+    () => fetchDeliveryPartnersConfig(prisma),
+    ["delivery-partners-config"],
+    { tags: ["delivery-partners-config"], revalidate: 3600 },
+  ),
+);
+
+/**
+ * Retrieves the delivery partners section configuration and all registered partner entries.
+ * Returns default configuration if not configured in the database.
+ */
+export async function getDeliveryPartnersConfig(
+  db: DbClient = prisma,
+): Promise<DeliveryPartnersConfig> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchDeliveryPartnersConfig(db);
+  }
+  return getCachedDeliveryPartnersConfig();
 }
 
 /**
@@ -127,6 +154,7 @@ export async function updateDeliveryPartnersConfig(
     },
   });
 
+  revalidateDeliveryPartnersCache();
   return parsed;
 }
 
@@ -191,6 +219,7 @@ export async function addDeliveryPartner(
     after: newPartner,
   });
 
+  revalidateDeliveryPartnersCache();
   return newPartner;
 }
 
@@ -257,6 +286,7 @@ export async function updateDeliveryPartner(
     after: updatedItem,
   });
 
+  revalidateDeliveryPartnersCache();
   return updatedItem;
 }
 
@@ -311,6 +341,7 @@ export async function deleteDeliveryPartner(
     after: null,
   });
 
+  revalidateDeliveryPartnersCache();
   return { success: true };
 }
 
@@ -370,6 +401,7 @@ export async function reorderDeliveryPartners(
     after: { order: nextPartners.map((p) => ({ id: p.id, order: p.displayOrder })) },
   });
 
+  revalidateDeliveryPartnersCache();
   return nextPartners;
 }
 
@@ -402,5 +434,6 @@ export async function resetDeliveryPartnersConfig(
     after: DEFAULT_DELIVERY_PARTNERS_CONFIG,
   });
 
+  revalidateDeliveryPartnersCache();
   return DEFAULT_DELIVERY_PARTNERS_CONFIG;
 }
