@@ -1,7 +1,7 @@
 "use client";
 
-import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { getMessaging, getToken, onMessage, type MessagePayload } from "firebase/messaging";
+import type { FirebaseApp } from "firebase/app";
+import type { MessagePayload } from "firebase/messaging";
 
 function readClientFirebaseConfig() {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
@@ -99,11 +99,12 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
   };
 }
 
-function getOrInitClientApp(): FirebaseApp | null {
+async function getOrInitClientApp(): Promise<FirebaseApp | null> {
   const c = readClientFirebaseConfig();
   if (!c.apiKey || !c.authDomain || !c.projectId || !c.messagingSenderId || !c.appId) {
     return null;
   }
+  const { getApp, getApps, initializeApp } = await import("firebase/app");
   if (getApps().length > 0) return getApp();
   return initializeApp({
     apiKey: c.apiKey,
@@ -162,12 +163,13 @@ export async function registerPushDevice(): Promise<RegisterPushResult> {
   });
   await navigator.serviceWorker.ready;
 
-  const app = getOrInitClientApp();
+  const app = await getOrInitClientApp();
   const { vapidKey } = readClientFirebaseConfig();
   if (!app || !vapidKey) {
     return { ok: false, error: "Impossible d'initialiser Firebase Messaging." };
   }
 
+  const { getMessaging, getToken } = await import("firebase/messaging");
   const messaging = getMessaging(app);
   const fcmToken = await getToken(messaging, {
     vapidKey,
@@ -222,13 +224,25 @@ export function subscribeForegroundMessages(
   if (!env.isSupported || env.permission !== "granted") {
     return () => {};
   }
-  const app = getOrInitClientApp();
-  if (!app) return () => {};
 
-  try {
-    const messaging = getMessaging(app);
-    return onMessage(messaging, onPayload);
-  } catch {
-    return () => {};
-  }
+  let cancelled = false;
+  let unsubscribeImpl: (() => void) | null = null;
+
+  void (async () => {
+    try {
+      const app = await getOrInitClientApp();
+      if (!app || cancelled) return;
+      const { getMessaging, onMessage } = await import("firebase/messaging");
+      if (cancelled) return;
+      const messaging = getMessaging(app);
+      unsubscribeImpl = onMessage(messaging, onPayload);
+    } catch {
+      // Ignore foreground listener init failures
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    if (unsubscribeImpl) unsubscribeImpl();
+  };
 }
