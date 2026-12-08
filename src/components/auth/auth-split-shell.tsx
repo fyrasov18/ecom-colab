@@ -1,12 +1,27 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 import { AuthLanguageProvider, useAuthLanguage } from "./auth-language-context";
 import { AuthLanguageToggle } from "./auth-language-toggle";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { DynamicBrandLogo } from "@/components/brand/dynamic-brand-logo";
-import { AuthMarketingShowcase } from "./auth-marketing-showcase";
 import { DeliveryPartnersShowcase } from "./delivery-partners-showcase";
+
+const AuthMarketingShowcase = dynamic(
+  () => import("./auth-marketing-showcase").then((m) => m.AuthMarketingShowcase),
+  { ssr: false },
+);
+
+function subscribeDesktopMedia(cb: () => void) {
+  const mq = window.matchMedia("(min-width: 1024px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function getDesktopMediaSnapshot() {
+  return window.matchMedia("(min-width: 1024px)").matches;
+}
 import type { DeliveryPartnersConfig } from "@/modules/branding/delivery-partners-schemas";
 import {
   DEFAULT_AUTH_PAGES_DESIGN,
@@ -33,8 +48,13 @@ function AuthSplitShellInner({
   children,
 }: AuthSplitShellProps) {
   const { lang, isRtl } = useAuthLanguage();
+  const isDesktop = React.useSyncExternalStore(
+    subscribeDesktopMedia,
+    getDesktopMediaSnapshot,
+    () => false,
+  );
   const authDesign = propAuthDesign || DEFAULT_AUTH_PAGES_DESIGN;
-  const content = authDesign.content[lang] || authDesign.content.fr;
+  const content = authDesign.content[lang] || DEFAULT_AUTH_PAGES_DESIGN.content[lang] || authDesign.content.fr;
 
   const showMarketing = authDesign.layout?.showMarketingPanel ?? true;
   const marketingBg = authDesign.colors?.marketingBg || "#0B0F19";
@@ -117,12 +137,12 @@ function AuthSplitShellInner({
             <div className="relative z-10 my-auto py-8">
               {heroVisual ? (
                 heroVisual
-              ) : (
+              ) : isDesktop ? (
                 <AuthMarketingShowcase
                   pageType={pageType}
                   authDesign={authDesign}
                 />
-              )}
+              ) : null}
             </div>
 
             {/* Bottom Trust Signoff */}
