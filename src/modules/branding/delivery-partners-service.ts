@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
-import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache, updateTag } from "next/cache";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
@@ -23,9 +23,18 @@ export type DbClient = PrismaClient | Prisma.TransactionClient;
 
 function revalidateDeliveryPartnersCache() {
   try {
-    revalidateTag("delivery-partners-config", "max");
+    updateTag("delivery-partners-config");
+  } catch {
+    try {
+      revalidateTag("delivery-partners-config", { expire: 0 });
+    } catch {
+      // No-op outside Next request context
+    }
+  }
+  try {
     revalidatePath("/login");
     revalidatePath("/register");
+    revalidatePath("/parametres/auth-design");
   } catch {
     // Revalidation is a no-op outside Next request context
   }
@@ -103,7 +112,7 @@ export async function updateDeliveryPartnersConfig(
   db: DbClient = prisma,
 ): Promise<DeliveryPartnersConfig> {
   const validated = updateDeliveryPartnersConfigSchema.parse(input);
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
 
   const updated: DeliveryPartnersConfig = {
     ...current,
@@ -167,7 +176,7 @@ export async function addDeliveryPartner(
   db: DbClient = prisma,
 ): Promise<DeliveryPartnerItem> {
   const validated = addDeliveryPartnerSchema.parse(input);
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
 
   const maxOrder = current.partners.reduce(
     (max, p) => Math.max(max, p.displayOrder),
@@ -233,7 +242,7 @@ export async function updateDeliveryPartner(
   db: DbClient = prisma,
 ): Promise<DeliveryPartnerItem> {
   const validated = updateDeliveryPartnerSchema.parse(input);
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
 
   const index = current.partners.findIndex((p) => p.id === id);
   if (index === -1) {
@@ -298,7 +307,7 @@ export async function deleteDeliveryPartner(
   actorId: string,
   db: DbClient = prisma,
 ): Promise<{ success: true }> {
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
   const existing = current.partners.find((p) => p.id === id);
 
   if (!existing) {
@@ -353,7 +362,7 @@ export async function reorderDeliveryPartners(
   actorId: string,
   db: DbClient = prisma,
 ): Promise<DeliveryPartnerItem[]> {
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
 
   const idToOrder = new Map<string, number>();
   orderedIds.forEach((id, idx) => {
@@ -412,7 +421,7 @@ export async function resetDeliveryPartnersConfig(
   actorId: string,
   db: DbClient = prisma,
 ): Promise<DeliveryPartnersConfig> {
-  const current = await getDeliveryPartnersConfig(db);
+  const current = await fetchDeliveryPartnersConfig(db);
 
   // Clean up any uploaded logos
   for (const partner of current.partners) {

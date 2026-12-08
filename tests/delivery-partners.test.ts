@@ -348,6 +348,48 @@ describe("Delivery Partners Service Layer", () => {
     expect(config.title.fr).toBe("Partenaires Officiels de Livraison");
     expect(config.title.ar).toBe(DEFAULT_DELIVERY_PARTNERS_CONFIG.title.ar);
   });
+
+  it("preserves both changes when adding a partner then immediately editing another", async () => {
+    let storedValue: unknown = {
+      ...DEFAULT_DELIVERY_PARTNERS_CONFIG,
+      partners: [
+        {
+          id: "p-existing",
+          name: "First Carrier",
+          logoUrl: "/uploads/branding/delivery/first.png",
+          displayOrder: 0,
+          isActive: true,
+        },
+      ],
+    };
+
+    mockPrisma.systemSetting.findUnique.mockImplementation(async () => ({
+      value: storedValue,
+    }));
+    mockPrisma.systemSetting.upsert.mockImplementation(async (args: { update: { value: unknown } }) => {
+      storedValue = args.update.value;
+      return { value: storedValue };
+    });
+
+    const added = await addDeliveryPartner(
+      { name: "Second Carrier", isActive: true },
+      "admin-actor-1",
+      mockPrisma as unknown as PrismaClient,
+    );
+
+    const edited = await updateDeliveryPartner(
+      "p-existing",
+      { name: "First Carrier Updated" },
+      "admin-actor-1",
+      mockPrisma as unknown as PrismaClient,
+    );
+
+    const finalPartners = (storedValue as { partners: Array<{ id: string; name: string }> }).partners;
+    expect(finalPartners).toHaveLength(2);
+    expect(finalPartners.find((p) => p.id === added.id)?.name).toBe("Second Carrier");
+    expect(finalPartners.find((p) => p.id === edited.id)?.name).toBe("First Carrier Updated");
+    expect(mockPrisma.systemSetting.findUnique).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("Delivery Partner Storage & Magic Bytes", () => {
