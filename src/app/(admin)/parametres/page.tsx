@@ -10,7 +10,7 @@ import {
   getConfirmationPricingHistory,
 } from "@/modules/confirmation/pricing";
 import { getServerLocale } from "@/lib/i18n/server";
-import { getDictionary } from "@/lib/i18n";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { FinanceSettingsForm } from "./settings-form";
 import { PerformanceLevelsSection } from "./performance-levels-section";
 import { ConfirmationPricingSection } from "./confirmation-pricing-section";

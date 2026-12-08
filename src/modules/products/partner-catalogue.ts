@@ -2,21 +2,20 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 
+export const CATALOGUE_PAGE_SIZE = 12;
+
 export type PartnerCatalogueFilters = {
   categoryId?: string;
   badge?: "WINNING" | "NEW" | "RECOMMENDED";
   search?: string;
+  page?: number;
+  pageSize?: number;
 };
 
-/**
- * Partner-facing catalogue: ONLY products actively assigned to the partner.
- * Enforced server-side — never trust IDs from the URL.
- * Automatically hides products belonging to inactive categories.
- */
-export async function listAssignedProducts(
+function buildAssignedProductWhere(
   partnerId: string,
-  filters: PartnerCatalogueFilters = {},
-) {
+  filters: PartnerCatalogueFilters,
+): Prisma.PartnerProductWhereInput {
   const { categoryId, badge, search } = filters;
 
   const productWhere: Prisma.ProductWhereInput = {
@@ -50,23 +49,104 @@ export async function listAssignedProducts(
     ],
   };
 
-  return prisma.partnerProduct.findMany({
-    where: {
-      partnerId,
-      status: "ACTIVE",
-      product: productWhere,
-    },
-    orderBy: { assignedAt: "desc" },
-    include: {
-      product: {
-        include: {
-          categoryRef: true,
-          media: { orderBy: { sortOrder: "asc" } },
-          marketingAssets: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
+  return {
+    partnerId,
+    status: "ACTIVE",
+    product: productWhere,
+  };
+}
+
+const assignedProductCardSelect = {
+  partnerId: true,
+  productId: true,
+  status: true,
+  assignedAt: true,
+  product: {
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      sellingPrice: true,
+      purchaseCost: true,
+      status: true,
+      isWinning: true,
+      isRecommended: true,
+      isNew: true,
+      categoryRef: {
+        select: {
+          id: true,
+          name: true,
+          nameAr: true,
+          icon: true,
         },
       },
+      media: {
+        select: {
+          id: true,
+          type: true,
+          googleDriveUrl: true,
+          title: true,
+          sortOrder: true,
+        },
+        orderBy: { sortOrder: "asc" as const },
+      },
+      marketingAssets: {
+        select: { id: true, kind: true, title: true },
+        orderBy: [{ kind: "asc" as const }, { sortOrder: "asc" as const }],
+      },
     },
+  },
+} satisfies Prisma.PartnerProductSelect;
+
+/**
+ * Partner-facing catalogue: ONLY products actively assigned to the partner.
+ * Enforced server-side — never trust IDs from the URL.
+ * Automatically hides products belonging to inactive categories.
+ */
+export async function listAssignedProducts(
+  partnerId: string,
+  filters: PartnerCatalogueFilters = {},
+) {
+  const where = buildAssignedProductWhere(partnerId, filters);
+  const page = filters.page ? Math.max(1, filters.page) : undefined;
+  const pageSize = filters.pageSize ?? CATALOGUE_PAGE_SIZE;
+
+  return prisma.partnerProduct.findMany({
+    where,
+    orderBy: { assignedAt: "desc" },
+    ...(page ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
+    select: assignedProductCardSelect,
   });
+}
+
+/**
+ * Paginated partner catalogue query returning items + total page count.
+ */
+export async function listAssignedProductsPage(
+  partnerId: string,
+  filters: PartnerCatalogueFilters = {},
+) {
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = filters.pageSize ?? CATALOGUE_PAGE_SIZE;
+  const where = buildAssignedProductWhere(partnerId, filters);
+
+  const [total, items] = await Promise.all([
+    prisma.partnerProduct.count({ where }),
+    prisma.partnerProduct.findMany({
+      where,
+      orderBy: { assignedAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: assignedProductCardSelect,
+    }),
+  ]);
+
+  return {
+    items,
+    total,
+    page,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 /**

@@ -23,9 +23,17 @@ const createConversationSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const actor = await requireChatActor();
+    const summaryOnly = new URL(request.url).searchParams.get("summary") === "1";
+
+    if (summaryOnly) {
+      const conversations = await listConversationsForActor(actor);
+      const totalUnread = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
+      return NextResponse.json({ totalUnread });
+    }
+
     const [conversations, contacts] = await Promise.all([
       listConversationsForActor(actor),
       listEligibleChatContacts(actor),

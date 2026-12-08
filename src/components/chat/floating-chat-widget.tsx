@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { Maximize2, MessageSquare, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChatWorkspace } from "./chat-workspace";
+
+const ChatWorkspace = dynamic(
+  () => import("./chat-workspace").then((m) => m.ChatWorkspace),
+  { ssr: false },
+);
 
 /**
  * Floating Chat Widget for quick Admin & Partner access across the platform.
@@ -25,9 +30,9 @@ export function FloatingChatWidget() {
 
     let cancelled = false;
     async function refreshUnread() {
-      if (document.visibilityState !== "visible") return;
+      if (document.hidden || document.visibilityState !== "visible") return;
       try {
-        const res = await fetch("/api/chat/conversations", { cache: "no-store" });
+        const res = await fetch("/api/chat/unread-count", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && typeof data.totalUnread === "number") {
@@ -39,7 +44,7 @@ export function FloatingChatWidget() {
     }
 
     refreshUnread();
-    const timer = setInterval(refreshUnread, 25000);
+    const timer = setInterval(refreshUnread, 45_000);
     return () => {
       cancelled = true;
       clearInterval(timer);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import Image from "next/image";
 import {
   ChevronLeft,
   ChevronRight,
@@ -47,18 +48,21 @@ export function AnimatedProductGallery({
 
   const hasMultiple = images.length > 1;
   const currentImage = images[activeIndex] ?? images[0];
+  const preloadedRef = useRef<Set<string>>(new Set());
 
-  // Preload adjacent images (next and previous) to prevent white flash
-  useEffect(() => {
-    if (images.length <= 1) return;
-
+  const preloadAdjacent = useCallback(() => {
+    if (images.length <= 1 || typeof window === "undefined") return;
     const nextIndex = (activeIndex + 1) % images.length;
     const prevIndex = (activeIndex - 1 + images.length) % images.length;
-
     [nextIndex, prevIndex].forEach((idx) => {
       const imgObj = images[idx];
-      if (imgObj?.url && !failedImageUrls.has(imgObj.url)) {
-        const preloadImg = new Image();
+      if (
+        imgObj?.url &&
+        !failedImageUrls.has(imgObj.url) &&
+        !preloadedRef.current.has(imgObj.url)
+      ) {
+        preloadedRef.current.add(imgObj.url);
+        const preloadImg = new window.Image();
         preloadImg.src = imgObj.url;
       }
     });
@@ -162,7 +166,11 @@ export function AnimatedProductGallery({
         className,
       )}
       onClick={() => onOpenLightbox(activeIndex)}
-      onTouchStart={handleTouchStart}
+      onMouseEnter={preloadAdjacent}
+      onTouchStart={(e) => {
+        preloadAdjacent();
+        handleTouchStart(e);
+      }}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       aria-roledescription="carousel"
@@ -179,12 +187,15 @@ export function AnimatedProductGallery({
             slideDirection === "left" && "slide-in-from-left-3",
           )}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             src={currentImage.url}
             alt={currentImage.title || `${productName} - ${activeIndex + 1}`}
-            className="max-h-full max-w-full h-auto w-auto object-contain drop-shadow-sm transition-transform duration-300 ease-out group-hover:scale-105"
+            fill
+            unoptimized
+            sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 320px"
+            className="object-contain p-3 sm:p-4 drop-shadow-sm transition-transform duration-300 ease-out group-hover:scale-105"
             loading="lazy"
+            decoding="async"
             onError={() => handleImageError(currentImage.url)}
           />
         </div>

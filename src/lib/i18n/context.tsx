@@ -10,7 +10,9 @@ import React, {
   useTransition,
 } from "react";
 import { DEFAULT_LOCALE, LOCALES, isRTL, type Locale, LOCALE_INFOS, type LocaleInfo } from "./types";
-import { getDictionary, translateKey, type TranslationDictionary } from "./dictionaries";
+import type { TranslationDictionary } from "./dictionaries/fr";
+import { translateKey } from "./translate";
+import { loadDictionary } from "./load-dictionary";
 import { saveUserLanguagePreferenceAction } from "./actions";
 
 interface I18nContextValue {
@@ -54,13 +56,32 @@ function getClientInitialLocale(fallback: Locale): Locale {
 
 export function I18nProvider({
   initialLocale = DEFAULT_LOCALE,
+  initialDict,
   children,
 }: {
   initialLocale?: Locale;
+  initialDict?: TranslationDictionary;
   children: React.ReactNode;
 }) {
   const [locale, setLocaleState] = useState<Locale>(() => getClientInitialLocale(initialLocale));
+  const [dictsByLocale, setDictsByLocale] = useState<Partial<Record<Locale, TranslationDictionary>>>(
+    () => (initialDict ? { [initialLocale]: initialDict } : {}),
+  );
   const [, startTransition] = useTransition();
+
+  // Dynamically load active locale dictionary if it differs from SSR initialLocale
+  useEffect(() => {
+    if (dictsByLocale[locale]) return;
+    let cancelled = false;
+    void loadDictionary(locale).then((loaded) => {
+      if (!cancelled) {
+        setDictsByLocale((prev) => ({ ...prev, [locale]: loaded }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale, dictsByLocale]);
 
   // Sync DOM on mount or locale change, and listen to cross-tab / custom language events
   useEffect(() => {
@@ -86,6 +107,12 @@ export function I18nProvider({
 
   const setLocale = useCallback((newLocale: Locale) => {
     if (!LOCALES.includes(newLocale)) return;
+
+    if (!dictsByLocale[newLocale]) {
+      void loadDictionary(newLocale).then((loaded) => {
+        setDictsByLocale((prev) => ({ ...prev, [newLocale]: loaded }));
+      });
+    }
 
     setLocaleState(newLocale);
 
@@ -113,7 +140,14 @@ export function I18nProvider({
     });
   }, []);
 
-  const dict = useMemo(() => getDictionary(locale), [locale]);
+  const dict = useMemo(
+    () =>
+      dictsByLocale[locale] ??
+      initialDict ??
+      dictsByLocale[initialLocale] ??
+      ({} as TranslationDictionary),
+    [dictsByLocale, locale, initialDict, initialLocale],
+  );
   const isRtl = useMemo(() => isRTL(locale), [locale]);
   const dir = isRtl ? "rtl" : "ltr";
   const localeInfo = LOCALE_INFOS[locale];
@@ -190,7 +224,7 @@ export function useI18n(): I18nContextValue {
   const ctx = useContext(I18nContext);
   if (!ctx) {
     // Provide a resilient fallback if rendered outside provider (e.g. testing)
-    const fallbackDict = getDictionary(DEFAULT_LOCALE);
+    const fallbackDict = {} as TranslationDictionary;
     return {
       locale: DEFAULT_LOCALE,
       setLocale: () => {},

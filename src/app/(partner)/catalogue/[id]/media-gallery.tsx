@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import {
   Download,
   ExternalLink,
@@ -63,11 +64,15 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                     title="Aperçu grand format"
                   >
                     {derived ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={derived.previewUrl}
+                      <Image
+                        src={derived.thumbUrl}
                         alt={item.title ?? "Visuel produit"}
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        fill
+                        unoptimized
+                        sizes="(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 240px"
+                        loading="lazy"
+                        decoding="async"
+                        className="object-cover transition duration-300 group-hover:scale-105"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = "none";
                         }}
@@ -138,11 +143,15 @@ export function PartnerMediaGallery({ media }: { media: PartnerMediaItem[] }) {
                     title="Lire la vidéo"
                   >
                     {derived ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={derived.previewUrl}
+                      <Image
+                        src={derived.thumbUrl}
                         alt={item.title ?? "Aperçu vidéo"}
-                        className="h-full w-full object-cover opacity-80 transition group-hover:scale-105 group-hover:opacity-90"
+                        fill
+                        unoptimized
+                        sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 320px"
+                        loading="lazy"
+                        decoding="async"
+                        className="object-cover opacity-80 transition group-hover:scale-105 group-hover:opacity-90"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = "none";
                         }}

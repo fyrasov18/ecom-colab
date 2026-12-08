@@ -1,4 +1,5 @@
-import { revalidatePath, revalidateTag } from "next/cache";
+import { cache } from "react";
+import { revalidatePath, revalidateTag, unstable_cache, updateTag } from "next/cache";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/modules/audit/service";
@@ -26,12 +27,21 @@ import {
   type PlatformBrandingInput,
 } from "./schemas";
 
+function invalidateTagImmediate(tag: string) {
+  try {
+    updateTag(tag);
+  } catch {
+    try {
+      revalidateTag(tag, { expire: 0 });
+    } catch {
+      // No-op outside Next request context
+    }
+  }
+}
+
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
-/**
- * Reads platform branding settings from SystemSetting with fallback to compile-time defaults.
- */
-export async function getPlatformBranding(db: DbClient = prisma): Promise<PlatformBranding> {
+async function fetchPlatformBranding(db: DbClient): Promise<PlatformBranding> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.PLATFORM_BRANDING },
   });
@@ -52,10 +62,25 @@ export async function getPlatformBranding(db: DbClient = prisma): Promise<Platfo
   };
 }
 
+const getCachedPlatformBranding = cache(
+  unstable_cache(
+    () => fetchPlatformBranding(prisma),
+    ["platform-branding"],
+    { tags: ["platform-branding"], revalidate: 3600 },
+  ),
+);
+
 /**
- * Reads dashboard design configuration (colors, radius, sidebar) with fallback to defaults.
+ * Reads platform branding settings from SystemSetting with fallback to compile-time defaults.
  */
-export async function getDashboardDesign(db: DbClient = prisma): Promise<DashboardDesign> {
+export async function getPlatformBranding(db: DbClient = prisma): Promise<PlatformBranding> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchPlatformBranding(db);
+  }
+  return getCachedPlatformBranding();
+}
+
+async function fetchDashboardDesign(db: DbClient): Promise<DashboardDesign> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.DASHBOARD_DESIGN },
   });
@@ -79,6 +104,24 @@ export async function getDashboardDesign(db: DbClient = prisma): Promise<Dashboa
   };
 }
 
+const getCachedDashboardDesign = cache(
+  unstable_cache(
+    () => fetchDashboardDesign(prisma),
+    ["dashboard-design"],
+    { tags: ["dashboard-design"], revalidate: 3600 },
+  ),
+);
+
+/**
+ * Reads dashboard design configuration (colors, radius, sidebar) with fallback to defaults.
+ */
+export async function getDashboardDesign(db: DbClient = prisma): Promise<DashboardDesign> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchDashboardDesign(db);
+  }
+  return getCachedDashboardDesign();
+}
+
 /**
  * Updates platform-wide branding with server-side validation and audit logging.
  */
@@ -88,7 +131,7 @@ export async function updatePlatformBranding(
   db: DbClient = prisma,
 ): Promise<PlatformBranding> {
   const validated = platformBrandingSchema.parse(input);
-  const current = await getPlatformBranding(db);
+  const current = await fetchPlatformBranding(db);
 
   await db.systemSetting.upsert({
     where: { key: BRANDING_SETTING_KEYS.PLATFORM_BRANDING },
@@ -114,8 +157,8 @@ export async function updatePlatformBranding(
     after: validated,
   });
 
+  invalidateTagImmediate("platform-branding");
   try {
-    revalidateTag("platform-branding", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation is a no-op outside Next request context
@@ -133,7 +176,7 @@ export async function updateDashboardDesign(
   db: DbClient = prisma,
 ): Promise<DashboardDesign> {
   const validated = dashboardDesignSchema.parse(input);
-  const current = await getDashboardDesign(db);
+  const current = await fetchDashboardDesign(db);
 
   await db.systemSetting.upsert({
     where: { key: BRANDING_SETTING_KEYS.DASHBOARD_DESIGN },
@@ -159,8 +202,8 @@ export async function updateDashboardDesign(
     after: validated,
   });
 
+  invalidateTagImmediate("dashboard-design");
   try {
-    revalidateTag("dashboard-design", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation is a no-op outside Next request context
@@ -173,7 +216,7 @@ export async function updateDashboardDesign(
  * Resets platform branding settings back to factory defaults.
  */
 export async function resetPlatformBranding(actorId: string, db: DbClient = prisma): Promise<PlatformBranding> {
-  const current = await getPlatformBranding(db);
+  const current = await fetchPlatformBranding(db);
 
   await db.systemSetting.deleteMany({
     where: { key: BRANDING_SETTING_KEYS.PLATFORM_BRANDING },
@@ -188,8 +231,8 @@ export async function resetPlatformBranding(actorId: string, db: DbClient = pris
     after: DEFAULT_PLATFORM_BRANDING,
   });
 
+  invalidateTagImmediate("platform-branding");
   try {
-    revalidateTag("platform-branding", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation no-op
@@ -202,7 +245,7 @@ export async function resetPlatformBranding(actorId: string, db: DbClient = pris
  * Resets dashboard design back to factory default emerald theme.
  */
 export async function resetDashboardDesign(actorId: string, db: DbClient = prisma): Promise<DashboardDesign> {
-  const current = await getDashboardDesign(db);
+  const current = await fetchDashboardDesign(db);
 
   await db.systemSetting.deleteMany({
     where: { key: BRANDING_SETTING_KEYS.DASHBOARD_DESIGN },
@@ -217,8 +260,8 @@ export async function resetDashboardDesign(actorId: string, db: DbClient = prism
     after: DEFAULT_DASHBOARD_DESIGN,
   });
 
+  invalidateTagImmediate("dashboard-design");
   try {
-    revalidateTag("dashboard-design", "max");
     revalidatePath("/", "layout");
   } catch {
     // Revalidation no-op
@@ -227,10 +270,7 @@ export async function resetDashboardDesign(actorId: string, db: DbClient = prism
   return DEFAULT_DASHBOARD_DESIGN;
 }
 
-/**
- * Reads authentication pages design settings with fallback to compile-time defaults.
- */
-export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPagesDesign> {
+async function fetchAuthPagesDesign(db: DbClient): Promise<AuthPagesDesign> {
   const row = await db.systemSetting.findUnique({
     where: { key: BRANDING_SETTING_KEYS.AUTH_DESIGN },
   });
@@ -247,6 +287,24 @@ export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPag
   return DEFAULT_AUTH_PAGES_DESIGN;
 }
 
+const getCachedAuthPagesDesign = cache(
+  unstable_cache(
+    () => fetchAuthPagesDesign(prisma),
+    ["auth-pages-design"],
+    { tags: ["auth-pages-design"], revalidate: 3600 },
+  ),
+);
+
+/**
+ * Reads authentication pages design settings with fallback to compile-time defaults.
+ */
+export async function getAuthPagesDesign(db: DbClient = prisma): Promise<AuthPagesDesign> {
+  if (db !== prisma || process.env.VITEST) {
+    return fetchAuthPagesDesign(db);
+  }
+  return getCachedAuthPagesDesign();
+}
+
 /**
  * Updates authentication pages design settings with server-side validation and audit logging.
  */
@@ -256,7 +314,7 @@ export async function updateAuthPagesDesign(
   db: DbClient = prisma,
 ): Promise<AuthPagesDesign> {
   const validated = authPagesDesignSchema.parse(input);
-  const current = await getAuthPagesDesign(db);
+  const current = await fetchAuthPagesDesign(db);
 
   await db.systemSetting.upsert({
     where: { key: BRANDING_SETTING_KEYS.AUTH_DESIGN },
@@ -282,8 +340,8 @@ export async function updateAuthPagesDesign(
     after: validated,
   });
 
+  invalidateTagImmediate("auth-pages-design");
   try {
-    revalidateTag("auth-pages-design", "max");
     revalidatePath("/login");
     revalidatePath("/register");
     revalidatePath("/parametres/auth-design");
@@ -298,7 +356,7 @@ export async function updateAuthPagesDesign(
  * Resets authentication pages design back to factory defaults.
  */
 export async function resetAuthPagesDesign(actorId: string, db: DbClient = prisma): Promise<AuthPagesDesign> {
-  const current = await getAuthPagesDesign(db);
+  const current = await fetchAuthPagesDesign(db);
 
   await db.systemSetting.deleteMany({
     where: { key: BRANDING_SETTING_KEYS.AUTH_DESIGN },
@@ -313,8 +371,8 @@ export async function resetAuthPagesDesign(actorId: string, db: DbClient = prism
     after: DEFAULT_AUTH_PAGES_DESIGN,
   });
 
+  invalidateTagImmediate("auth-pages-design");
   try {
-    revalidateTag("auth-pages-design", "max");
     revalidatePath("/login");
     revalidatePath("/register");
     revalidatePath("/parametres/auth-design");

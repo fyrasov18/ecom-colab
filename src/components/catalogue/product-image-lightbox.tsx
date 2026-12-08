@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   X,
@@ -214,11 +215,14 @@ export function ProductImageLightbox({
               onClick={() => setIsZoomed((prev) => !prev)}
             >
               {currentImage?.url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={currentImage.url}
                   alt={currentImage.title || product.name}
-                  className="max-h-[70vh] sm:max-h-[72vh] max-w-full object-contain rounded-xl drop-shadow-2xl transition-transform duration-200"
+                  width={1000}
+                  height={1000}
+                  unoptimized
+                  sizes="(max-width: 768px) 95vw, 800px"
+                  className="max-h-[70vh] sm:max-h-[72vh] max-w-full w-auto h-auto object-contain rounded-xl drop-shadow-2xl transition-transform duration-200"
                 />
               ) : (
                 <div className="h-64 w-64 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-white/50 text-sm">
@@ -261,11 +265,13 @@ export function ProductImageLightbox({
                           : "border-white/20 opacity-60 hover:opacity-100"
                       }`}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <Image
                         src={img.url}
                         alt={img.title || `Miniature ${idx + 1}`}
-                        className="h-full w-full object-contain p-1"
+                        fill
+                        unoptimized
+                        sizes="56px"
+                        className="object-contain p-1"
                       />
                     </button>
                   );

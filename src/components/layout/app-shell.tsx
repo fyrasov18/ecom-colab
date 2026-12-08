@@ -460,6 +460,7 @@ export function AppShell({
             />
             <Link
               href={scope === "admin" ? "/parametres/compte" : "/mon-compte"}
+              prefetch={false}
               className={cn(
                 "hidden items-center gap-2.5 sm:flex group hover:opacity-90 transition-opacity",
                 isRtl ? "border-r pr-3" : "border-l pl-3",
@@ -508,6 +509,7 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors",
@@ -556,6 +558,7 @@ function NavGroupBlock({
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               title={collapsedMode ? item.label : undefined}
