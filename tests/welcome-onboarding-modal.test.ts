@@ -52,9 +52,8 @@ describe("Ecom Partner — First Login Welcome Onboarding Modal", () => {
       } as unknown as Partner);
 
       vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
-      vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue(null);
 
-      const createSpy = vi.spyOn(prisma.partnerPopupEvent, "create").mockResolvedValue({
+      const upsertSpy = vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
         id: "popup-welcome-active",
         partnerId: "partner-active-1",
         type: "WELCOME",
@@ -78,9 +77,17 @@ describe("Ecom Partner — First Login Welcome Onboarding Modal", () => {
       expect(popup?.type).toBe("WELCOME");
       expect(popup?.title).toContain("Sami Ben Salah");
       expect(popup?.themeColor).toBe("purple");
-      expect(createSpy).toHaveBeenCalledWith(
+      expect(upsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
+          where: {
+            partnerId_type_eventKey: {
+              partnerId: "partner-active-1",
+              type: "WELCOME",
+              eventKey: "WELCOME",
+            },
+          },
+          update: {},
+          create: expect.objectContaining({
             partnerId: "partner-active-1",
             type: "WELCOME",
             eventKey: "WELCOME",
@@ -160,11 +167,12 @@ describe("Ecom Partner — First Login Welcome Onboarding Modal", () => {
       vi.spyOn(prisma.systemSetting, "findUnique").mockResolvedValue(null);
 
       // Popup was previously shown and dismissed
-      vi.spyOn(prisma.partnerPopupEvent, "findUnique").mockResolvedValue({
+      vi.spyOn(prisma.partnerPopupEvent, "upsert").mockResolvedValue({
         id: "popup-welcome-dismissed",
         partnerId: "partner-active-3",
         type: "WELCOME",
         eventKey: "WELCOME",
+        displayedAt: null,
         dismissedAt: new Date(),
       } as unknown as PartnerPopupEvent);
 
